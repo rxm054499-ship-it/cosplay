@@ -1,0 +1,43 @@
+{
+  "config_version": "0.6.0",
+  "live": {
+    "account_name": "okx_01",
+    "exchange": "okx",
+    "demo": true,
+    "proxy": "http://127.0.0.1:7890",
+    "api_keys_ref": "okx_01",
+    "margin_mode": "isolated",
+    "max_concurrent_symbols": 12,
+    "order_batch_max_orders": 8,
+    "order_batch_interval_ms": 300,
+    "order_churn_min_interval_ms": 1500,
+    "reconnect_pause_entries": true,
+    "log_level": "info"
+  },
+  "coin_groups": {
+    "majors": {
+      "description": "主流币",
+      "symbols": [
+        "BTC-USDT-SWAP",
+        "ETH-USDT-SWAP",
+        "XRP-USDT-SWAP"
+      ],
+      "leverage": 100
+    },
+    "alt": {
+      "description": "山寨币",
+      "symbols": [
+        "SOL-USDT-SWAP"
+      ],
+      "leverage": 100
+    }
+  },
+  "backtest": {
+    "start_date": "2026-09-01",
+    "end_date": "2026-10-29",
+    "starting_balance_usdt": 10000,
+    "maker_fee": 0.0002,
+    "taker_fee": 0.0005,
+    "slippage_pct": 0.0005
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "config_version": "0.6.0",
+  "live": {
+    "account_name": "band_research",
+    "exchange": "okx",
+    "demo": true,
+    "proxy": "http://127.0.0.1:7890",
+    "api_keys_ref": "",
+    "margin_mode": "isolated",
+    "log_level": "warn"
+  },
+  "coin_groups": {
+    "research": {
+      "description": "阻力带 / 锁仓对照回测专用（仅回测，不实盘）",
+      "symbols": ["XRP-USDT-SWAP"],
+      "leverage": 3,
+      "resistance_band": {
+        "enabled": true
+      }
+    }
+  },
+  "backtest": {
+    "start_date": "2026-09-01",
+    "end_date": "2026-11-30",
+    "starting_balance_usdt": 10000,
+    "maker_fee": 0.0002,
+    "taker_fee": 0.0005,
+    "slippage_pct": 0.0005,
+    "pos_mode": "long_short_mode"
+  }
+}

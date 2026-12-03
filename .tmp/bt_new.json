@@ -1,0 +1,85 @@
+{
+  "config_version": "0.5.0",
+  "allocation_pct": 20.0,
+  "z_trend_allocation_pct": 40.0,
+  "live": {
+    "account_name": "okx_02",
+    "exchange": "okx",
+    "demo": false,
+    "proxy": "http://127.0.0.1:7890",
+    "api_keys_ref": "okx_02",
+    "margin_mode": "isolated",
+    "max_concurrent_symbols": 4,
+    "order_batch_max_orders": 8,
+    "order_batch_interval_ms": 300,
+    "order_churn_min_interval_ms": 1500,
+    "reconnect_pause_entries": true,
+    "log_level": "info"
+  },
+  "coin_groups": {
+    "majors": {
+      "description": "主流币（range_breakout 整点区间突破）",
+      "symbols": [
+        "BTC-USDT-SWAP",
+        "ETH-USDT-SWAP",
+        "XRP-USDT-SWAP"
+      ],
+      "leverage": 10,
+      "strategies": {
+        "range_breakout": {
+          "enabled": true,
+          "take_profit_pct": 16.6,
+          "stop_loss_pct": 23.3,
+          "fallback_margin_usdt": 1.0,
+          "wick_amplitude_pct": 0.31,
+          "lift_ratio": 0.15,
+          "base_win_rate_pct": 60.0,
+          "step_pct": 15.0,
+          "max_win_rate_pct": 89.99,
+          "a_pullback_pct": 0.05,
+          "a_max_chase_pct": 0.3,
+          "c_enabled": false,
+          "drawdown_guard_ceiling_roe_pct": 10.0,
+          "drawdown_protect_pct": 7.3,
+          "tp_partial_pct": 55.0,
+          "trail_mid_enabled": true,
+          "trail_retrace_pct": 6.66
+        },
+        "z_trend": {
+          "enabled": false
+        }
+      }
+    },
+    "z_scalp": {
+      "description": "Z策略：1m开盘价双边挂撤吃突破",
+      "symbols": [
+        "SOL-USDT-SWAP"
+      ],
+      "leverage": 10,
+      "strategies": {
+        "range_breakout": {
+          "enabled": false
+        },
+        "z_trend": {
+          "enabled": false,
+          "entry_offset_pct": 1.0,
+          "margin_per_order_usdt": 0.33,
+          "max_active_positions": 1,
+          "stop_loss_pct": 6.0,
+          "take_profit_pct": 10.0,
+          "tp_partial_pct": 50.0,
+          "trailing_drawdown_pct": 4.0,
+          "cooldown_after_fill_s": 900.0
+        }
+      }
+    }
+  },
+  "backtest": {
+    "start_date": "2026-09-01",
+    "end_date": "2026-10-29",
+    "starting_balance_usdt": 10000,
+    "maker_fee": 0.0002,
+    "taker_fee": 0.0005,
+    "slippage_pct": 0.0005
+  }
+}

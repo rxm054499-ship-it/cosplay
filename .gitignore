@@ -1,0 +1,16 @@
+# secrets
+api-keys.json
+
+# runtime artifacts
+logs/
+caches/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# rust
+target/

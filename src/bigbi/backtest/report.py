@@ -1,0 +1,715 @@
+"""回测 HTML 可视化报告（纯展示层，不参与决策，不影响引擎结果）。
+
+输入只有 `runner.run(..., with_context=True)` 返回的 `(out, payload)`：
+- `out`：Rust 回测结果（权益曲线、成交、决策原因计数、期末持仓/挂单）；
+- `payload`：回测输入（K 线、合约规格、策略参数），仅用于价格曲线。
+
+产物是单文件 HTML（内联 CSS/SVG，无外部依赖），可直接用浏览器打开。
+"""
+
+from __future__ import annotations
+
+import html
+
+from bigbi.data.candles import ts_to_str
+
+# 决策/平仓原因码的中文注解（未知 code 原样显示，避免丢信息）。
+REASON_CN: dict[str, str] = {
+    "band_no_signal": "无入场信号",
+    "band_no_data": "K线数据不足",
+    "band_vol_spike": "波动骤增（ATR分位>95%）",
+    "band_low_containment": "带内收盘占比不足",
+    "band_trend_too_strong": "趋势过强（逆势禁入）",
+    "band_bad_width_bps": "带宽超出bps范围",
+    "band_not_touched": "未触及极值轨",
+    "band_cancel_invalid": "结构失效撤单",
+    "band_entry_long": "多头首仓",
+    "band_entry_short": "空头首仓",
+    "band_entry_long_secondary": "多头补仓",
+    "band_entry_short_secondary": "空头补仓",
+    "band_breakout_long": "向上突破回踩做多",
+    "band_breakout_short": "向下突破回踩做空",
+    "band_breakout_long_lowq": "向上突破回踩做多（1m质量不足·降仓）",
+    "band_breakout_short_lowq": "向下突破回踩做空（1m质量不足·降仓）",
+    "band_soft_reduce": "软减仓",
+    "band_closeall_invalid": "结构失效全平",
+    "band_closeall_hard_stop": "硬止损全平",
+    "band_closeall_lock_timeout": "锁仓超时全平",
+    "band_hedge_stop": "对冲止损",
+    "band_unlock_1": "解锁第一档",
+    "band_unlock_2": "解锁剩余",
+}
+
+REASON_PREFIX_CN: list[tuple[str, str]] = [
+    ("band_rung_", "加仓档位"),
+    ("band_hedge", "锁仓对冲"),
+    ("band_unlock_", "解锁"),
+]
+
+
+def reason_label(code: str) -> str:
+    code = str(code or "")
+    if not code:
+        return ""
+    if code in REASON_CN:
+        return f"{REASON_CN[code]}（{code}）"
+    for prefix, cn in REASON_PREFIX_CN:
+        if code.startswith(prefix):
+            return f"{cn}（{code}）"
+    return code
+
+
+def _side_cn(side: str) -> str:
+    return "多" if side == "long" else "空"
+
+
+def _esc(value) -> str:
+    return html.escape(str(value))
+
+
+def _num(value: float, digits: int = 2) -> str:
+    return f"{value:,.{digits}f}"
+
+
+def _action(fill: dict) -> str:
+    kind = "平仓" if fill.get("reduce_only") else "开仓"
+    return f"{kind} {reason_label(fill.get('reason', ''))}".strip()
+
+
+# ---------------------------------------------------------------------------
+# SVG 图表
+# ---------------------------------------------------------------------------
+
+
+def _scale(values: list[float]) -> tuple[float, float]:
+    lo, hi = min(values), max(values)
+    if hi <= lo:
+        pad = max(abs(hi) * 0.001, 1.0)
+        return lo - pad, hi + pad
+    pad = (hi - lo) * 0.06
+    return lo - pad, hi + pad
+
+
+def _xy(
+    ts: float,
+    value: float,
+    *,
+    ts0: float,
+    ts1: float,
+    lo: float,
+    hi: float,
+    width: float,
+    height: float,
+    left: float,
+    top: float,
+) -> tuple[float, float]:
+    x = left + (ts - ts0) / max(1.0, ts1 - ts0) * width
+    y = top + (hi - value) / max(1e-12, hi - lo) * height
+    return x, y
+
+
+def _path(points: list[tuple[float, float]]) -> str:
+    if not points:
+        return ""
+    return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in points)
+
+
+def _equity_svg(out: dict) -> str:
+    curve = [(int(ts), float(eq)) for ts, eq in out.get("equity_curve") or []]
+    if len(curve) < 2:
+        return "<p class='muted'>权益曲线数据不足。</p>"
+    width, height = 1060, 300
+    left, top, right, bottom = 64, 16, 76, 40
+    ts0, ts1 = curve[0][0], curve[-1][0]
+    values = [eq for _, eq in curve] + [float(out["starting_balance_usdt"])]
+    lo, hi = _scale(values)
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+
+    pts = [
+        _xy(ts, eq, ts0=ts0, ts1=ts1, lo=lo, hi=hi, width=plot_w, height=plot_h, left=left, top=top)
+        for ts, eq in curve
+    ]
+    line = _path(pts)
+    area = line + f" L{pts[-1][0]:.2f},{top + plot_h:.2f} L{pts[0][0]:.2f},{top + plot_h:.2f} Z"
+    base_y = _xy(ts0, float(out["starting_balance_usdt"]), ts0=ts0, ts1=ts1, lo=lo, hi=hi,
+                 width=plot_w, height=plot_h, left=left, top=top)[1]
+
+    # 平仓成交点投到最近一条权益曲线点，帮助定位“策略在哪里做了委托”。
+    marks = []
+    for fill in out.get("fills") or []:
+        if not fill.get("reduce_only"):
+            continue
+        ts = int(fill["ts_ms"])
+        eq = min(curve, key=lambda c: abs(c[0] - ts))[1]
+        x, y = _xy(ts, eq, ts0=ts0, ts1=ts1, lo=lo, hi=hi, width=plot_w, height=plot_h,
+                   left=left, top=top)
+        color = "#16a34a" if fill["side"] == "long" else "#dc2626"
+        label = f"{ts_to_str(ts)} {fill['symbol']} {_side_cn(fill['side'])} {_action(fill)}"
+        marks.append(
+            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='2.6' fill='{color}' fill-opacity='0.85'>"
+            f"<title>{_esc(label)}</title></circle>"
+        )
+
+    return f"""
+<svg viewBox="0 0 {width} {height}" class="chart" role="img" aria-label="权益曲线">
+  <rect x="{left}" y="{top}" width="{plot_w}" height="{plot_h}" fill="#f8fafc"/>
+  <path d="{area}" fill="url(#eqfill)" stroke="none"/>
+  <path d="{line}" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+  <line x1="{left}" y1="{base_y:.2f}" x2="{left + plot_w}" y2="{base_y:.2f}"
+        stroke="#94a3b8" stroke-dasharray="5 5"/>
+  {''.join(marks)}
+  <text x="{left}" y="{height - 12}" class="axis">{_esc(ts_to_str(ts0))}</text>
+  <text x="{left + plot_w}" y="{height - 12}" class="axis" text-anchor="end">{_esc(ts_to_str(ts1))}</text>
+  <text x="{left + plot_w + 8}" y="{top + 10}" class="axis">{_num(hi)}</text>
+  <text x="{left + plot_w + 8}" y="{top + plot_h}" class="axis">{_num(lo)}</text>
+  <defs>
+    <linearGradient id="eqfill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+</svg>"""
+
+
+def _finite(value) -> float | None:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num != num or num in (float("inf"), float("-inf")) or num <= 0:
+        return None
+    return num
+
+
+def _resample_bars(bars: list[dict], timeframe_ms: int) -> list[dict]:
+    if timeframe_ms <= 60_000:
+        return bars
+    out: list[dict] = []
+    cur: dict | None = None
+    for bar in bars:
+        ts = int(bar["ts_ms"])
+        bucket = ts - ts % timeframe_ms
+        if cur is None or cur["ts_ms"] != bucket:
+            if cur is not None:
+                out.append(cur)
+            cur = {
+                "ts_ms": bucket,
+                "open": float(bar["open"]),
+                "high": float(bar["high"]),
+                "low": float(bar["low"]),
+                "close": float(bar["close"]),
+                "volume": float(bar.get("volume", 0.0)),
+            }
+        else:
+            cur["high"] = max(cur["high"], float(bar["high"]))
+            cur["low"] = min(cur["low"], float(bar["low"]))
+            cur["close"] = float(bar["close"])
+            cur["volume"] += float(bar.get("volume", 0.0))
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
+def _price_svg(
+    symbol: str,
+    candles: list[dict],
+    fills: list[dict],
+    start_ms: int,
+    end_ms: int,
+    band_rows: list[dict] | None = None,
+    timeframe_ms: int = 60_000,
+) -> str:
+    raw = [b for b in candles if start_ms <= int(b["ts_ms"]) <= end_ms]
+    bars = _resample_bars(raw, timeframe_ms)
+    if len(bars) < 2:
+        return "<p class='muted'>区间内 K 线不足。</p>"
+    band_rows = band_rows or []
+    width, height = 1060, 340
+    left, top, right, bottom = 64, 14, 72, 34
+    ts0 = int(bars[0]["ts_ms"])
+    ts1 = int(bars[-1]["ts_ms"]) + timeframe_ms
+
+    values = [float(b["close"]) for b in bars]
+    values += [float(b["high"]) for b in bars] + [float(b["low"]) for b in bars]
+    for row in band_rows:
+        for key in (
+            "lo",
+            "hi",
+            "center",
+            "extreme_lo",
+            "extreme_hi",
+            "center_next",
+            "hi_next",
+            "lo_next",
+        ):
+            value = _finite(row.get(key))
+            if value is not None:
+                values.append(value)
+    lo, hi = _scale(values)
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+
+    def pt(ts: int, value: float) -> tuple[float, float]:
+        return _xy(
+            ts, value, ts0=ts0, ts1=ts1, lo=lo, hi=hi,
+            width=plot_w, height=plot_h, left=left, top=top,
+        )
+
+    if len(bars) <= 400 and timeframe_ms >= 900_000:
+        body = max(1.0, plot_w / max(1, len(bars)) * 0.62)
+        parts = []
+        for bar in bars:
+            x = pt(int(bar["ts_ms"]) + timeframe_ms // 2, float(bar["close"]))[0]
+            y_hi = pt(0, float(bar["high"]))[1]
+            y_lo = pt(0, float(bar["low"]))[1]
+            y_open = pt(0, float(bar["open"]))[1]
+            y_close = pt(0, float(bar["close"]))[1]
+            color = "#16a34a" if float(bar["close"]) >= float(bar["open"]) else "#dc2626"
+            parts.append(
+                f"<line x1='{x:.1f}' y1='{y_hi:.1f}' x2='{x:.1f}' y2='{y_lo:.1f}' "
+                f"stroke='{color}' stroke-width='0.8'/>"
+            )
+            y_top = min(y_open, y_close)
+            body_h = max(0.8, abs(y_close - y_open))
+            parts.append(
+                f"<rect x='{x - body / 2:.1f}' y='{y_top:.1f}' width='{body:.1f}' "
+                f"height='{body_h:.1f}' fill='{color}'/>"
+            )
+        price_layer = "".join(parts)
+    else:
+        stride = max(1, len(bars) // 900)
+        close_pts = [
+            pt(int(b["ts_ms"]) + timeframe_ms // 2, float(b["close"])) for b in bars[::stride]
+        ]
+        price_layer = (
+            f"<path d='{_path(close_pts)}' fill='none' stroke='#334155' stroke-width='1.3'/>"
+        )
+
+    step = max(1, len(band_rows) // 400)
+    sampled = band_rows[::step]
+
+    def series_path(key: str) -> str:
+        pts = []
+        for row in sampled:
+            value = _finite(row.get(key))
+            if value is not None:
+                pts.append(pt(int(row["ts_ms"]), value))
+        return _path(pts)
+
+    band_area = ""
+    lo_pts: list[tuple[float, float]] = []
+    hi_pts: list[tuple[float, float]] = []
+    for row in sampled:
+        low, high = _finite(row.get("lo")), _finite(row.get("hi"))
+        if low is not None and high is not None:
+            lo_pts.append(pt(int(row["ts_ms"]), low))
+            hi_pts.append(pt(int(row["ts_ms"]), high))
+    if len(lo_pts) >= 2:
+        hull = lo_pts + list(reversed(hi_pts))
+        band_area = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in hull) + " Z"
+
+    ladder_marks = []
+    for row in sampled:
+        for entry in row.get("entries") or []:
+            color = "#16a34a" if entry.get("side") == "long" else "#dc2626"
+            for price in entry.get("prices") or []:
+                value = _finite(price)
+                if value is None:
+                    continue
+                x, y = pt(int(row["ts_ms"]), value)
+                ladder_marks.append(
+                    f"<line x1='{x - 4:.1f}' y1='{y:.1f}' x2='{x + 4:.1f}' y2='{y:.1f}' "
+                    f"stroke='{color}' stroke-width='1.8' stroke-opacity='0.85'/>"
+                )
+
+    marks = []
+    for fill in fills:
+        if fill["symbol"] != symbol:
+            continue
+        x, y = pt(int(fill["ts_ms"]), float(fill["price"]))
+        color = "#16a34a" if fill["side"] == "long" else "#dc2626"
+        label = (
+            f"{ts_to_str(int(fill['ts_ms']))} {_side_cn(fill['side'])} {_action(fill)} "
+            f"@{_num(float(fill['price']), 4)} size={_num(float(fill['size']), 4)} "
+            f"reason={reason_label(fill.get('reason', ''))}"
+        )
+        if fill.get("reduce_only"):
+            marks.append(
+                f"<circle cx='{x:.1f}' cy='{y:.1f}' r='3.6' fill='#ffffff' "
+                f"stroke='{color}' stroke-width='1.8'>"
+                f"<title>{_esc(label)}</title></circle>"
+            )
+        else:
+            marks.append(
+                f"<circle cx='{x:.1f}' cy='{y:.1f}' r='3.2' fill='{color}'>"
+                f"<title>{_esc(label)}</title></circle>"
+            )
+
+    hi_end = lo_end = None
+    for row in reversed(sampled):
+        if hi_end is None and _finite(row.get("hi")) is not None:
+            hi_end = pt(int(row["ts_ms"]), float(row["hi"]))
+        if lo_end is None and _finite(row.get("lo")) is not None:
+            lo_end = pt(int(row["ts_ms"]), float(row["lo"]))
+        if hi_end is not None and lo_end is not None:
+            break
+    rail_labels = ""
+    if hi_end is not None:
+        rail_labels += (
+            f"<text x='{left + plot_w - 4:.1f}' y='{hi_end[1] - 4:.1f}' class='axis' "
+            f"text-anchor='end' style='fill:#dc2626'>上轨·空头阻力</text>"
+        )
+    if lo_end is not None:
+        rail_labels += (
+            f"<text x='{left + plot_w - 4:.1f}' y='{lo_end[1] + 12:.1f}' class='axis' "
+            f"text-anchor='end' style='fill:#16a34a'>下轨·多头支撑</text>"
+        )
+
+    return f"""
+<svg viewBox="0 0 {width} {height}" class="price" role="img" aria-label="{_esc(symbol)} 价格与阻力带">
+  <rect x="{left}" y="{top}" width="{plot_w}" height="{plot_h}" fill="#f8fafc"/>
+  <path d="{band_area}" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
+  <path d="{series_path('lo')}" fill="none" stroke="#16a34a" stroke-width="1.5"/>
+  <path d="{series_path('hi')}" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <path d="{series_path('center')}" fill="none" stroke="#2563eb" stroke-width="1.1" stroke-dasharray="6 4"/>
+  <path d="{series_path('extreme_lo')}" fill="none" stroke="#f59e0b" stroke-width="1.0" stroke-dasharray="2 3"/>
+  <path d="{series_path('extreme_hi')}" fill="none" stroke="#f59e0b" stroke-width="1.0" stroke-dasharray="2 3"/>
+  <path d="{series_path('lo_next')}" fill="none" stroke="#16a34a" stroke-width="1.0" stroke-dasharray="7 5" stroke-opacity="0.65"/>
+  <path d="{series_path('hi_next')}" fill="none" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="7 5" stroke-opacity="0.65"/>
+  {price_layer}
+  {''.join(ladder_marks)}
+  {''.join(marks)}
+  {rail_labels}
+  <text x="8" y="{top + 10}" class="axis">{_num(hi, 4)}</text>
+  <text x="8" y="{top + plot_h}" class="axis">{_num(lo, 4)}</text>
+  <text x="{left}" y="{height - 8}" class="axis">{_esc(ts_to_str(ts0))}</text>
+  <text x="{left + plot_w}" y="{height - 8}" class="axis" text-anchor="end">{_esc(ts_to_str(ts1))}</text>
+</svg>"""
+
+
+def _band_status_note(rows: list[dict]) -> str:
+    if not rows:
+        return "<p class='muted legend'>无阻力带诊断数据。</p>"
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = "valid" if row.get("valid") else str(row.get("invalid_reason") or "invalid")
+        counts[key] = counts.get(key, 0) + 1
+    total = max(1, len(rows))
+    parts = []
+    for code, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        label = "结构有效" if code == "valid" else reason_label(code)
+        parts.append(f"{_esc(label)} {n} ({n / total * 100:.0f}%)")
+    regimes: dict[str, int] = {}
+    for row in rows:
+        key = str(row.get("regime") or "range")
+        regimes[key] = regimes.get(key, 0) + 1
+    regime_cn = {"range": "区间", "breakout_up": "向上突破", "breakout_down": "向下突破"}
+    regime_txt = " · ".join(
+        f"{regime_cn.get(key, key)} {n}"
+        for key, n in sorted(regimes.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    entry_rows = sum(1 for row in rows if row.get("entries"))
+    forecast_rows = sum(1 for row in rows if row.get("forecast_active"))
+    return (
+        f"<p class='muted legend'>结构状态：{' · '.join(parts)}；"
+        f"切轨状态：{regime_txt}；"
+        f"有候选入场 {entry_rows}/{len(rows)} 根 15m；"
+        f"预测轨生效 {forecast_rows}/{len(rows)} 根。</p>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 表格与统计
+# ---------------------------------------------------------------------------
+
+
+def _stat_rows(out: dict, fills: list[dict]) -> list[dict]:
+    rows: dict[str, dict] = {}
+    for fill in fills:
+        row = rows.setdefault(
+            fill["symbol"],
+            {"symbol": fill["symbol"], "open": 0, "close": 0, "wins": 0, "pnl": 0.0, "fee": 0.0},
+        )
+        row["fee"] += float(fill.get("fee", 0.0))
+        if fill.get("reduce_only"):
+            row["close"] += 1
+            net = float(fill.get("pnl", 0.0)) - float(fill.get("fee", 0.0))
+            row["pnl"] += net
+            if net > 0:
+                row["wins"] += 1
+        else:
+            row["open"] += 1
+    return sorted(rows.values(), key=lambda r: r["symbol"])
+
+
+def _reason_rows(fills: list[dict]) -> list[dict]:
+    rows: dict[str, dict] = {}
+    for fill in fills:
+        if not fill.get("reduce_only"):
+            continue
+        code = str(fill.get("reason", ""))
+        row = rows.setdefault(code, {"code": code, "count": 0, "pnl": 0.0})
+        row["count"] += 1
+        row["pnl"] += float(fill.get("pnl", 0.0)) - float(fill.get("fee", 0.0))
+    return sorted(rows.values(), key=lambda r: (-abs(r["pnl"]), r["code"]))
+
+
+def _decision_rows(counts: dict[str, int]) -> list[dict]:
+    totals: dict[str, int] = {}
+    for key, value in (counts or {}).items():
+        parts = key.split("|", 2)
+        code = parts[2] if len(parts) == 3 else key
+        totals[code] = totals.get(code, 0) + int(value)
+    total = max(1, sum(totals.values()))
+    return [
+        {"code": code, "count": n, "pct": n / total * 100.0}
+        for code, n in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+
+def _table(headers: list[str], rows: list[list[str]], cls: str = "") -> str:
+    head = "".join(f"<th>{_esc(h)}</th>" for h in headers)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows
+    )
+    return f"<table class='{cls}'><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _fills_table(fills: list[dict]) -> str:
+    rows = []
+    for fill in fills:
+        rows.append(
+            [
+                _esc(ts_to_str(int(fill["ts_ms"]))),
+                _esc(fill["symbol"]),
+                _esc(_side_cn(fill["side"])),
+                _esc(_action(fill)),
+                _num(float(fill["price"]), 4),
+                _num(float(fill["size"]), 4),
+                _num(float(fill["price"]) * float(fill["size"]), 2),
+                _num(float(fill.get("fee", 0.0)), 4),
+                _num(float(fill.get("pnl", 0.0)), 2),
+                _esc(reason_label(fill.get("reason", ""))),
+            ]
+        )
+    return _table(
+        ["时间", "币种", "方向", "动作", "价格", "数量", "名义", "手续费", "毛盈亏", "原因"],
+        rows,
+        "wide",
+    )
+
+
+def _open_orders_table(orders: list[dict]) -> str:
+    if not orders:
+        return "<p class='muted'>期末无挂单（区间内委托均已成交或撤销）。</p>"
+    rows = [
+        [
+            _esc(o["symbol"]),
+            _esc(_side_cn(o["side"])),
+            _num(float(o["price"]), 4),
+            _num(float(o["size"]), 4),
+            "平仓" if o.get("reduce_only") else "开仓/加仓",
+        ]
+        for o in orders
+    ]
+    return _table(["币种", "方向", "价格", "数量", "类型"], rows)
+
+
+def _per_symbol_table(out: dict, fills: list[dict]) -> str:
+    rows = []
+    for row in _stat_rows(out, fills):
+        closes = row["close"]
+        win_rate = (row["wins"] / closes * 100.0) if closes else 0.0
+        rows.append(
+            [
+                _esc(row["symbol"]),
+                str(row["open"]),
+                str(closes),
+                f"{win_rate:.1f}%",
+                _num(row["pnl"]),
+                _num(row["fee"], 4),
+            ]
+        )
+    return _table(["币种", "开仓笔数", "平仓笔数", "胜率", "净盈亏(USDT)", "手续费(USDT)"], rows)
+
+
+def _reason_pnl_table(fills: list[dict]) -> str:
+    rows = [
+        [_esc(reason_label(r["code"])), str(r["count"]), _num(r["pnl"])]
+        for r in _reason_rows(fills)
+    ]
+    return _table(["平仓原因", "笔数", "净盈亏(USDT)"], rows)
+
+
+def _decision_table(counts: dict[str, int]) -> str:
+    rows = []
+    for row in _decision_rows(counts):
+        bar = f"<div class='bar' style='width:{max(0.5, row['pct']):.1f}%'></div>"
+        rows.append(
+            [
+                _esc(reason_label(row["code"])),
+                str(row["count"]),
+                f"{row['pct']:.1f}%",
+                bar,
+            ]
+        )
+    if not rows:
+        return "<p class='muted'>本次回测没有决策计数。</p>"
+    return _table(["原因码", "次数", "占比", ""], rows, "wide")
+
+
+# ---------------------------------------------------------------------------
+# 入口
+# ---------------------------------------------------------------------------
+
+
+def render_html(out: dict, payload: dict) -> str:
+    fills = out.get("fills") or []
+    symbols = [s["symbol"] for s in payload.get("params", {}).get("symbols", [])]
+    start_ms, end_ms = int(out["start_ms"]), int(out["end_ms"])
+    return_pct = float(out["return_pct"])
+    pnl_class = "pos" if float(out["net_pnl"]) >= 0 else "neg"
+    band_by_symbol: dict[str, list[dict]] = {}
+    for row in out.get("band_series") or []:
+        band_by_symbol.setdefault(str(row.get("symbol", "")), []).append(row)
+    timeframes = [
+        ("15m", 900_000),
+        ("1h", 3_600_000),
+        ("4h", 14_400_000),
+        ("1d", 86_400_000),
+    ]
+    price_parts = []
+    for sym in symbols:
+        candles = payload.get("candles", {}).get(sym, [])
+        band = band_by_symbol.get(sym, [])
+        panels = "".join(
+            f"<div class='tf'><div class='tf-title'>{label}</div>"
+            f"{_price_svg(sym, candles, fills, start_ms, end_ms, band, tf_ms)}</div>"
+            for label, tf_ms in timeframes
+        )
+        price_parts.append(
+            f"<section class='card chart-card'><h3>{_esc(sym)}</h3>{panels}"
+            f"{_band_status_note(band)}"
+            f"<p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后）；"
+            f"红色实线=上轨（空头阻力），绿色实线=下轨（多头支撑），蓝色虚线=EMA快慢均线中值，橙色点线=极值轨；"
+            f"红/绿长虚线=预测上/下轨（首/尾25%窗口定方向，偏移受ATR约束）；"
+            f"绿色/红色短线=候选多头/空头档位；"
+            f"<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 "
+            f"（实心=开仓/加仓，空心=平仓/减仓）。</p></section>"
+        )
+    price_charts = "".join(price_parts)
+    summary = [
+        ("初始权益", f"{_num(float(out['starting_balance_usdt']))} USDT"),
+        ("期末权益", f"{_num(float(out['final_equity']))} USDT"),
+        ("净盈亏", f"{_num(float(out['net_pnl']))} USDT ({return_pct:+.2f}%)"),
+        ("最大回撤", f"{_num(float(out['max_drawdown_pct']))}%"),
+        ("成交", f"{out['fill_count']} 笔（开 {out['open_fills']} / 平 {out['close_fills']}）"),
+        ("胜率", f"{_num(float(out['win_rate_pct']), 1)}%"),
+        ("手续费", f"{_num(float(out['fees_paid']))} USDT"),
+        ("ticks", f"{out['ticks']}"),
+    ]
+    cards = "".join(
+        f"<div class='stat'><span>{_esc(k)}</span><strong>{_esc(v)}</strong></div>"
+        for k, v in summary
+    )
+    note = (
+        f"说明：秒级样本模式为 {_esc(out.get('entry_fast_mode', 'unknown'))}；"
+        "realtime_1s 使用真实逐秒成交，legacy_5m 是无秒级数据时的显式历史降级。"
+        "回测结果由 Rust 决策与撮合产生，不代表实盘收益。"
+    )
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>bigbi 回测报告 {_esc(ts_to_str(start_ms))} ~ {_esc(ts_to_str(end_ms))}</title>
+<style>
+  :root {{ color-scheme: light; }}
+  body {{ margin: 0; padding: 24px 32px 40px; background: #f1f5f9;
+         color: #0f172a; font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }}
+  h1 {{ font-size: 22px; margin: 0 0 4px; }}
+  h2 {{ font-size: 17px; margin: 32px 0 12px; }}
+  h3 {{ font-size: 14px; margin: 0 0 8px; }}
+  .sub {{ color: #64748b; margin-bottom: 20px; }}
+  .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }}
+  .stat, .card {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+                  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }}
+  .stat {{ padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }}
+  .stat span {{ color: #64748b; font-size: 12px; }}
+  .stat strong {{ font-size: 18px; }}
+  .pos {{ color: #15803d; }} .neg {{ color: #b91c1c; }}
+  .card {{ padding: 14px 16px; margin-bottom: 14px; }}
+  .chart {{ width: 100%; height: auto; display: block; }}
+  .price {{ width: 100%; height: auto; display: block; }}
+  .tf {{ margin: 0 0 10px; }}
+  .tf-title {{ font-size: 12px; color: #475569; margin: 0 0 2px; }}
+  .grid {{ display: grid; grid-template-columns: 1fr; gap: 14px; }}
+  .axis {{ font-size: 11px; fill: #64748b; }}
+  .muted {{ color: #64748b; }}
+  .legend {{ font-size: 12px; margin: 8px 0 0; }}
+  .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }}
+  .dot.long {{ background: #16a34a; }} .dot.short {{ background: #dc2626; }}
+  table {{ width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }}
+  th, td {{ padding: 7px 10px; border-bottom: 1px solid #eef2f7; text-align: right; white-space: nowrap; }}
+  th {{ background: #f8fafc; color: #475569; font-weight: 600; position: sticky; top: 0; }}
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) {{ text-align: left; }}
+  .wide {{ border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; display: table; }}
+  .bars {{ border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }}
+  .bar {{ height: 8px; min-width: 2px; background: #3b82f6; border-radius: 4px; }}
+  .note {{ background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
+           padding: 12px 14px; color: #1e3a8a; margin: 16px 0; }}
+  details {{ margin-top: 10px; }} summary {{ cursor: pointer; color: #1d4ed8; }}
+</style>
+</head>
+<body>
+<h1>bigbi 回测可视化</h1>
+<div class="sub">{_esc(ts_to_str(start_ms))} → {_esc(ts_to_str(end_ms))} ·
+     {len(symbols)} 个币种 · {out['ticks']} 个决策 tick</div>
+<div class="note">{note}</div>
+
+<div class="stats">{cards}</div>
+
+<h2>权益曲线</h2>
+<section class="card">
+  {_equity_svg(out)}
+  <p class="muted legend">蓝线=组合权益；虚线=初始权益；圆点=平仓成交（悬停查看时间/币种/动作）。</p>
+</section>
+
+<h2>各币种价格与委托位置</h2>
+<div class="grid">{price_charts}</div>
+
+<h2>决策原因分析</h2>
+<section class="card">
+  <p class="muted">统计每个 tick 每个方向的原因码，用于判断哪些闸门/预算/方向锁在拦截委托。</p>
+  {_decision_table(out.get('decision_counts') or {})}
+</section>
+
+<h2>分币种表现</h2>
+<section class="card">{_per_symbol_table(out, fills)}</section>
+
+<h2>平仓原因盈亏</h2>
+<section class="card">{_reason_pnl_table(fills)}</section>
+
+<h2>委托/成交明细</h2>
+<section class="card">
+  {_fills_table(fills)}
+</section>
+
+<h2>期末挂单</h2>
+<section class="card">{_open_orders_table(out.get('open_orders') or [])}</section>
+
+<h2>期末持仓</h2>
+<section class="card">
+{
+    _table(
+        ["币种", "方向", "数量", "均价"],
+        [
+            [_esc(p["symbol"]), _esc(_side_cn(p["side"])), _num(float(p["size"]), 4), _num(float(p["entry_price"]), 4)]
+            for p in (out.get("open_positions") or [])
+        ],
+    ) if out.get("open_positions") else "<p class='muted'>期末空仓。</p>"
+}
+</section>
+</body>
+</html>
+"""

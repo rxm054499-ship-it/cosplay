@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "description": "币种白名单：coin_groups 中出现的 symbol 必须先在此登记，否则初始化拒绝启动。suggested_group 仅为建议分组，实际归属以 bigbi_demo.json 的 coin_groups 为准。",
+  "symbols": {
+    "BTC-USDT-SWAP":     { "suggested_group": "majors",      "base": "BTC",     "note": "比特币" },
+    "ETH-USDT-SWAP":     { "suggested_group": "majors",      "base": "ETH",     "note": "以太坊" },
+    "XRP-USDT-SWAP":     { "suggested_group": "majors",      "base": "XRP",     "note": "XRP" },
+    "SOL-USDT-SWAP":     { "suggested_group": "majors",      "base": "SOL",     "note": "Solana" }
+  }
+}

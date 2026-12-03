@@ -1,0 +1,419 @@
+//! 跨语言数据结构：执行边界所需的字段。
+//!
+//! 所有字段必填（无 serde default）：缺字段即反序列化失败。
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Long,
+    Short,
+}
+
+impl Side {
+    pub fn as_dir(self) -> f64 {
+        match self {
+            Side::Long => 1.0,
+            Side::Short => -1.0,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Side::Long => "long",
+            Side::Short => "short",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ticker {
+    pub symbol: String,
+    pub last: f64,
+}
+
+/// 真实成交聚合出的 1 秒价格点；ts_ms 必须落在整秒边界。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PriceSample {
+    pub ts_ms: i64,
+    pub price: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Position {
+    pub symbol: String,
+    pub side: Side,
+    /// 基础币数量（= 张数 × ctVal，与对账层一致）。
+    pub size: f64,
+    pub entry_price: f64,
+    /// 开仓时刻（毫秒）。<=0 表示未知。
+    pub opened_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenOrder {
+    pub symbol: String,
+    pub side: Side,
+    pub price: f64,
+    pub size: f64,
+    pub reduce_only: bool,
+    /// 放置该挂单的策略原因码（用于去重；交易所侧无此字段时置空）。
+    pub reason: String,
+    /// 该挂单被策略放置时的毫秒时间戳（用于 TTL 与去重）。
+    pub ts_ms: i64,
+}
+
+/// K 线窗口（已按时间升序）：1m K 线，最后一根必须是已收盘 K 线。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Candle {
+    pub ts_ms: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub volume: f64,
+}
+
+/// 合约规格（Python 从 instruments 透传；缺规格即 fail closed）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstrumentSpec {
+    /// 每张合约的基础币数量。
+    pub ct_val: f64,
+    /// 张数步长。
+    pub lot_sz: f64,
+    /// 最小张数。
+    pub min_sz: f64,
+    /// 价格最小变动。
+    pub tick_sz: f64,
+}
+
+/// 最近的开仓成交（只含开仓，不含平仓）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FillRecord {
+    pub symbol: String,
+    pub ts_ms: i64,
+    pub price: f64,
+    /// 开仓方向：buy → Long，sell → Short。
+    pub side: Side,
+}
+
+/// 阻力带运行态：由 Python journal 持久化，Rust 只读。
+/// 缺失时调用方必须按 fail-closed 构造（lock_used=true / soft_reduce_done=true）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BandRuntimeState {
+    pub cycle_id: String,
+    pub lock_used: bool,
+    pub soft_reduce_done: bool,
+    pub lock_started_ms: i64,
+    pub unlock_stage: u8,
+}
+
+impl BandRuntimeState {
+    pub fn fail_closed() -> Self {
+        Self {
+            cycle_id: String::new(),
+            lock_used: true,
+            soft_reduce_done: true,
+            lock_started_ms: 0,
+            unlock_stage: 0,
+        }
+    }
+}
+
+/// 决策唯一输入：完整状态快照。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StateSnapshot {
+    pub timestamp_ms: i64,
+    pub balance_usdt: f64,
+    /// 可用权益（OKX availEq）：保证金上限按它计算，已冻结的保证金不重复占用。
+    /// 缺省时退化为 `balance_usdt`（回测与旧调用方）。
+    #[serde(default)]
+    pub available_usdt: Option<f64>,
+    pub equity_peak_usdt: f64,
+    pub budget_base_usdt: f64,
+    pub tickers: Vec<Ticker>,
+    /// 每 symbol 的真实 1 秒成交价序列（升序）。
+    pub price_samples: HashMap<String, Vec<PriceSample>>,
+    /// 实盘为 true：缺/旧/不连续秒级数据时禁止新开仓与加仓。
+    pub require_realtime_entry_fast: bool,
+    pub positions: Vec<Position>,
+    pub open_orders: Vec<OpenOrder>,
+    /// 每 symbol 的 1m K 线窗口（升序，最后一根必须是已收盘 K 线）。
+    pub candles: HashMap<String, Vec<Candle>>,
+    /// 每 symbol 的合约规格。
+    pub instruments: HashMap<String, InstrumentSpec>,
+    /// 已解析到 分组×方向 的参数（由 Python 配置层归一化后透传）。
+    pub params: StrategySet,
+    /// 最近的开仓成交（Python 从交易所成交记录读取，回测逐笔同步）。
+    pub recent_fills: Vec<FillRecord>,
+    /// 引擎启动时间戳（Python 塞的 Unix ms；回测/旧调用方缺省时为 0）。
+    #[serde(default)]
+    pub engine_start_ms: i64,
+    /// 账户仓位模式：net_mode / long_short_mode。None/旧快照按净仓处理。
+    #[serde(default)]
+    pub pos_mode: Option<String>,
+    /// 阻力带运行态（Python journal 持久化）；缺失时 Rust fail closed。
+    #[serde(default)]
+    pub band_state: HashMap<String, BandRuntimeState>,
+}
+
+// ---------------------------------------------------------------------------
+// 参数契约（strict serde：缺字段即反序列化失败，无默认值）
+// ---------------------------------------------------------------------------
+
+/// 策略集合。当前无策略；保留分组/杠杆字段供新策略接入。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StrategySet {
+    pub symbols: Vec<SymbolStrategy>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SymbolStrategy {
+    pub symbol: String,
+    /// 所属 coin_groups 组名。
+    pub group: String,
+    pub leverage: f64,
+    /// 新策略参数；None = 未配置（等价于关闭）。
+    /// 结构上允许缺省，但一旦存在，内部字段必须完整（strict serde）。
+    #[serde(default)]
+    pub resistance_band: Option<ResistanceBandParams>,
+}
+
+/// 阻力带策略参数（扁平结构，四层模块只读取各自需要的字段）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResistanceBandParams {
+    pub enabled: bool,
+
+    // features
+    pub ema_fast: usize,
+    pub ema_slow: usize,
+    pub macd_fast: usize,
+    pub macd_slow: usize,
+    pub macd_signal: usize,
+    pub kdj_n: usize,
+    pub atr_n: usize,
+    pub atr_rank_n: usize,
+    pub vol_ma_n: usize,
+    pub vwap_n: usize,
+
+    // structure
+    pub k_atr: f64,
+    pub k_sigma: f64,
+    pub band_min_bps: f64,
+    pub band_max_bps: f64,
+    pub band_containment_min: f64,
+    pub touch_min: usize,
+    pub skew_norm: f64,
+    pub trend_max: f64,
+    pub anchor_mode: String,
+    pub extreme_lookback_bars: usize,
+    pub extreme_quantile: f64,
+    pub extreme_confirm_bars: usize,
+    /// 极值分位的指数衰减半衰期（15m 根）：越新的高低点权重越高。
+    pub extreme_decay_halflife: usize,
+    pub ext_buffer_atr: f64,
+    pub ext_min_dist_w: f64,
+    pub ext_max_dist_w: f64,
+
+    // forecast（预测阻力轨：用窗口尾部方向外推下一轨）
+    /// 用于估方向的窗口尾部占比（0~1，乘 vwap_n 得到外推根数）。
+    pub forecast_frac: f64,
+    /// 预测带宽随首尾漂移的放大系数（相对 ATR，最多 +1 倍）。
+    pub forecast_widen_k: f64,
+    /// 预测中枢相对当前中枢的最大偏移（ATR 倍数）。
+    pub forecast_max_shift_atr: f64,
+    /// 预测轨生效所需的最低置信度。
+    pub forecast_min_confidence: f64,
+
+    // entry
+    pub entry_ext_depth_atr: f64,
+    pub entry_ext_inside_atr: f64,
+    pub entry_center_z: f64,
+    pub entry_zone_lo: f64,
+    pub entry_zone_hi: f64,
+    pub entry_sigma_frac: f64,
+    pub min_entry_score: f64,
+    pub min_edge_bps: f64,
+    pub fail_z: f64,
+    pub secondary_size_frac: f64,
+
+    // ladder
+    pub levels_per_rung: usize,
+    pub rung_gap_atr: f64,
+    pub rung_sigma_frac: f64,
+    pub rung_zone_half_atr: f64,
+
+    // risk / budget
+    pub rung_count: usize,
+    pub rung_base_margin_usdt: f64,
+    pub rung_budget_multiple: f64,
+    pub max_symbol_margin_usdt: f64,
+    pub max_gross_margin_usdt: f64,
+    pub max_level_notional_usdt: f64,
+    pub max_spread_bps: f64,
+
+    // management / lock
+    pub soft_reduce_roe: f64,
+    pub soft_reduce_frac: f64,
+    pub lock_trigger_roe: f64,
+    pub hedge_ratio: f64,
+    pub max_hedge_ratio: f64,
+    pub lock_slices: usize,
+    pub lock_slice_1_frac: f64,
+    pub lock_add_atr: f64,
+    pub lock_cost_multiple: f64,
+    pub lock_fee_bps: f64,
+    pub lock_funding_bps: f64,
+    pub max_lock_slippage_bps: f64,
+    pub unlock_confirm_bars: usize,
+    pub unlock_1_frac: f64,
+    pub lock_max_bars: usize,
+    pub hard_stop_roe: f64,
+    pub reentry_cooldown_s: i64,
+
+    // micro（1m 微结构价位修正）
+    pub micro_enabled: bool,
+    pub micro_ema_fast: usize,
+    pub micro_ema_slow: usize,
+    pub micro_atr_n: usize,
+    pub micro_shift_atr: f64,
+    pub micro_clamp_lo_atr: f64,
+    pub micro_clamp_hi_atr: f64,
+    pub micro_requote_atr: f64,
+
+    // regime（突破确认后切轨）
+    pub breakout_confirm_bars: usize,
+    pub breakout_buffer_atr: f64,
+    pub breakout_vol_ratio: f64,
+    pub breakout_retest_depth_atr: f64,
+    pub breakout_fail_atr: f64,
+    pub breakout_tp_atr: f64,
+
+    // breakout quality（突破当根的 1m 质量双闸门）
+    pub breakout_quality_min_eff: f64,
+    pub breakout_quality_max_bar_atr: f64,
+    pub breakout_quality_size_frac: f64,
+}
+
+/// 未产生委托时的决策原因（诊断通道，不进入执行边界）。
+/// 回测把它聚合成决策计数；实盘忽略。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct DecisionTrace {
+    pub symbol: String,
+    /// 原因码（由具体策略定义）。
+    pub reason: String,
+}
+
+/// 订单意图：原子输出，Python 只执行不修补。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OrderIntent {
+    pub symbol: String,
+    pub side: Side,
+    pub action: String,     // "place" | "cancel"
+    pub order_type: String, // "limit" | "market" | "algo_tp" | "algo_sl" | "trigger"
+    pub price: f64,
+    pub size: f64,
+    pub reduce_only: bool,
+    pub reason: String,
+    /// 该意图生效时的杠杆倍数（回测强平模拟用；cancel 意图填 0）。
+    pub leverage: f64,
+}
+
+#[cfg(test)]
+pub mod tests_support {
+    use super::ResistanceBandParams;
+
+    pub fn params() -> ResistanceBandParams {
+        ResistanceBandParams {
+            enabled: true,
+            ema_fast: 3,
+            ema_slow: 5,
+            macd_fast: 3,
+            macd_slow: 5,
+            macd_signal: 2,
+            kdj_n: 3,
+            atr_n: 3,
+            atr_rank_n: 5,
+            vol_ma_n: 3,
+            vwap_n: 5,
+            k_atr: 1.0,
+            k_sigma: 1.0,
+            band_min_bps: 1.0,
+            band_max_bps: 10000.0,
+            band_containment_min: 0.5,
+            touch_min: 1,
+            skew_norm: 1.0,
+            trend_max: 10.0,
+            anchor_mode: "extreme".into(),
+            extreme_lookback_bars: 5,
+            extreme_quantile: 0.05,
+            extreme_confirm_bars: 1,
+            extreme_decay_halflife: 32,
+            ext_buffer_atr: 0.05,
+            ext_min_dist_w: 0.1,
+            ext_max_dist_w: 10.0,
+            forecast_frac: 0.25,
+            forecast_widen_k: 0.2,
+            forecast_max_shift_atr: 0.6,
+            forecast_min_confidence: 0.55,
+            entry_ext_depth_atr: 0.35,
+            entry_ext_inside_atr: 0.15,
+            entry_center_z: 1.0,
+            entry_zone_lo: 0.8,
+            entry_zone_hi: 1.15,
+            entry_sigma_frac: 0.18,
+            min_entry_score: 0.6,
+            min_edge_bps: 1.0,
+            fail_z: 2.1,
+            secondary_size_frac: 0.3,
+            levels_per_rung: 3,
+            rung_gap_atr: 0.45,
+            rung_sigma_frac: 0.12,
+            rung_zone_half_atr: 0.18,
+            rung_count: 4,
+            rung_base_margin_usdt: 5.0,
+            rung_budget_multiple: 1.0,
+            max_symbol_margin_usdt: 30.0,
+            max_gross_margin_usdt: 45.0,
+            max_level_notional_usdt: 10.0,
+            max_spread_bps: 8.0,
+            soft_reduce_roe: 8.0,
+            soft_reduce_frac: 0.25,
+            lock_trigger_roe: 12.0,
+            hedge_ratio: 0.5,
+            max_hedge_ratio: 0.6,
+            lock_slices: 2,
+            lock_slice_1_frac: 0.6,
+            lock_add_atr: 0.25,
+            lock_cost_multiple: 2.0,
+            lock_fee_bps: 8.0,
+            lock_funding_bps: 2.0,
+            max_lock_slippage_bps: 15.0,
+            unlock_confirm_bars: 2,
+            unlock_1_frac: 0.5,
+            lock_max_bars: 60,
+            hard_stop_roe: 18.0,
+            reentry_cooldown_s: 900,
+            micro_enabled: true,
+            micro_ema_fast: 8,
+            micro_ema_slow: 21,
+            micro_atr_n: 14,
+            micro_shift_atr: 0.25,
+            micro_clamp_lo_atr: 0.20,
+            micro_clamp_hi_atr: 0.50,
+            micro_requote_atr: 0.05,
+            breakout_confirm_bars: 2,
+            breakout_buffer_atr: 0.25,
+            breakout_vol_ratio: 1.5,
+            breakout_retest_depth_atr: 0.20,
+            breakout_fail_atr: 0.80,
+            breakout_tp_atr: 2.00,
+            breakout_quality_min_eff: 0.20,
+            breakout_quality_max_bar_atr: 3.0,
+            breakout_quality_size_frac: 0.5,
+        }
+    }
+}
