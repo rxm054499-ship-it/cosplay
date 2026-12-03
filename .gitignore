@@ -12,5 +12,10 @@ __pycache__/
 venv/
 *.egg-info/
 
+.acz-strategy-overview/
+.tmp/
+.trae/
+.screenshots/
+
 # rust
 target/
