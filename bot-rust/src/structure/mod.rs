@@ -24,6 +24,13 @@ pub struct MarketStructure {
     pub forecast_confidence: f64,
     pub forecast_active: bool,
     pub trend_strength: f64,
+    /// 最近 trend_er_n 根 15m 的方向效率比（0~1），越大越像单边梯度。
+    pub trend_er: f64,
+    /// 梯度模式：ER ≥ grad_er_weak 时启用摆动高低点回撤阶梯。
+    pub gradient_active: bool,
+    /// 摆动区间（Donchian，extreme_lookback_bars）的最高/最低价。
+    pub swing_hi: f64,
+    pub swing_lo: f64,
     pub containment: f64,
     pub touches_lo: usize,
     pub touches_hi: usize,
@@ -53,6 +60,10 @@ pub fn build(
         forecast_confidence: 0.0,
         forecast_active: false,
         trend_strength: f64::NAN,
+        trend_er: 0.0,
+        gradient_active: false,
+        swing_hi: f64::NAN,
+        swing_lo: f64::NAN,
         containment: 0.0,
         touches_lo: 0,
         touches_hi: 0,
@@ -136,6 +147,18 @@ pub fn build(
         && d_hi >= p.ext_min_dist_w
         && d_hi <= p.ext_max_dist_w;
 
+    // 趋势效率比（ER）：净位移 / 路径长度，识别“梯度涨跌”。
+    // 只取最近 trend_er_n 根，避免把很久以前的趋势算进来。
+    let er_n = p.trend_er_n.max(2).min(candles.len());
+    let trend_er = efficiency_ratio(&candles[candles.len() - er_n..]);
+    let gradient_active = trend_er >= p.grad_er_weak;
+    // 摆动区间：Donchian 高低点，用于梯度回撤阶梯（1/8、1/4 …）。
+    let swing_hi = highs
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let swing_lo = lows.iter().cloned().fold(f64::INFINITY, f64::min);
+
     // 预测轨：用窗口首/尾各 forecast_frac 段定方向，ATR 限定偏移幅度。
     // 只向下一段外推，避免用短周期斜率做长距离外推导致轨道漂移。
     let n = recent.len();
@@ -149,13 +172,26 @@ pub fn build(
     let raw_shift = drift * (h as f64 / (n - h).max(1) as f64);
     let max_shift = p.forecast_max_shift_atr.max(0.0) * f.atr;
     let center_next = center + raw_shift.clamp(-max_shift, max_shift);
-    // 带宽只随首尾漂移轻微扩张，并受既有 bps 上限约束。
-    let widen = 1.0 + p.forecast_widen_k * (drift.abs() / f.atr).min(1.0);
-    let width_next = (width * widen).min(max_w);
-    let hi_next = center_next + width_next;
-    let lo_next = center_next - width_next;
-
+    // 预测轨跟随最近尾部窗口的极值 + 影线σ，但不缩进中枢以内：
+    // 极值一更新轨道就跟着修正，避免用整条带宽度做慢速外推。
     let tail = &recent[n - h..];
+    // 极值用更短的独立窗口，波动骤增后不会拖到整段 vwap_n 才修正。
+    let rail_n = p.forecast_tail_n.max(2).min(n);
+    let rail_tail = &recent[n - rail_n..];
+    let tail_high = rail_tail
+        .iter()
+        .map(|c| c.high)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let tail_low = rail_tail
+        .iter()
+        .map(|c| c.low)
+        .fold(f64::INFINITY, f64::min);
+    let sigma_up = p.shadow_sigma_mult.max(0.0) * f.sigma_upper_shadow;
+    let sigma_down = p.shadow_sigma_mult.max(0.0) * f.sigma_lower_shadow;
+    let pad = 0.1 * f.atr;
+    let hi_next = tail_high.max(center_next) + sigma_up + pad;
+    let lo_next = tail_low.min(center_next) - sigma_down - pad;
+
     let containment_tail = tail
         .iter()
         .filter(|c| c.close >= lo && c.close <= hi)
@@ -180,13 +216,10 @@ pub fn build(
 
     let width_bps = 2.0 * width / center * 10000.0;
     let mut invalid_reason = None;
-    if containment < p.band_containment_min {
-        invalid_reason = Some("band_low_containment".into());
-    } else if touches_lo < p.touch_min || touches_hi < p.touch_min {
-        invalid_reason = Some("band_not_touched".into());
-    } else if width_bps < p.band_min_bps || width_bps > p.band_max_bps {
+    // 不再用包含率/触及次数否决结构：入场带已改为极值轨与预测轨之间的限价区间。
+    if width_bps < p.band_min_bps || width_bps > p.band_max_bps {
         invalid_reason = Some("band_bad_width_bps".into());
-    } else if trend_strength > p.trend_max {
+    } else if !gradient_active && trend_strength > p.trend_max {
         invalid_reason = Some("band_trend_too_strong".into());
     }
 
@@ -212,6 +245,10 @@ pub fn build(
         out.lo_next = f64::NAN;
     }
     out.trend_strength = trend_strength;
+    out.trend_er = trend_er;
+    out.gradient_active = gradient_active;
+    out.swing_hi = swing_hi;
+    out.swing_lo = swing_lo;
     out.containment = containment;
     out.touches_lo = touches_lo;
     out.touches_hi = touches_hi;
@@ -262,8 +299,22 @@ pub fn weighted_quantile(values: &[f64], q: f64, halflife_bars: usize) -> f64 {
     pairs.last().map(|p| p.0).unwrap_or(f64::NAN)
 }
 
-fn has_confirmed_low(bars: &[Candle], target: f64, tol: f64, confirm: usize) -> bool {
-    if confirm == 0 || bars.len() <= confirm * 2 {
+/// 方向效率比：|净位移| / Σ|逐根位移|，范围 0~1。
+fn efficiency_ratio(bars: &[Candle]) -> f64 {
+    if bars.len() < 2 {
+        return 0.0;
+    }
+    let path: f64 = bars
+        .windows(2)
+        .map(|w| (w[1].close - w[0].close).abs())
+        .sum();
+    if !path.is_finite() || path <= 1e-12 {
+        return 0.0;
+    }
+    ((bars[bars.len() - 1].close - bars[0].close).abs() / path).clamp(0.0, 1.0)
+}
+
+fn has_confirmed_low(bars: &[Candle], target: f64, tol: f64, confirm: usize) -> bool {    if confirm == 0 || bars.len() <= confirm * 2 {
         return false;
     }
     for i in confirm..bars.len() - confirm {
@@ -351,10 +402,65 @@ mod tests {
         assert!(s.hi_next > s.center_next);
         assert!(s.lo_next < s.center_next);
 
+        // 预测轨应包住短窗口极值，且不缩进中枢以内。
+        let rail_n = p.forecast_tail_n.max(2).min(candles.len());
+        let rail_tail = &candles[candles.len() - rail_n..];
+        let tail_high = rail_tail
+            .iter()
+            .map(|c| c.high)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let tail_low = rail_tail
+            .iter()
+            .map(|c| c.low)
+            .fold(f64::INFINITY, f64::min);
+        assert!(s.hi_next >= tail_high - 1e-9);
+        assert!(s.lo_next <= tail_low + 1e-9);
+        assert!(s.hi_next > s.lo_next);
+
         // 置信度门槛抬高后不输出预测轨。
         p.forecast_min_confidence = 2.0;
         let gated = build(&candles, &f, &p);
         assert!(!gated.forecast_active);
         assert!(gated.center_next.is_nan());
+    }
+
+    #[test]
+    fn efficiency_ratio_and_gradient_mode() {
+        let mut p = crate::types::tests_support::params();
+        p.vwap_n = 20;
+        p.extreme_lookback_bars = 20;
+        p.extreme_confirm_bars = 1;
+        p.band_containment_min = 0.0;
+        p.touch_min = 0;
+        p.band_max_bps = 100_000.0;
+        p.trend_max = 100.0;
+        p.trend_er_n = 10;
+        p.grad_er_weak = 0.3;
+        let mk = |i: usize, close: f64| Candle {
+            ts_ms: i as i64 * 60_000,
+            open: close,
+            high: close + 0.3,
+            low: close - 0.3,
+            close,
+            volume: 10.0,
+        };
+        // 单边上涨：ER ≈ 1，进入梯度模式。
+        let up: Vec<Candle> = (0..30).map(|i| mk(i, 100.0 + i as f64 * 0.5)).collect();
+        let f_up = crate::features::compute(&up, &p).expect("features");
+        let s_up = build(&up, &f_up, &p);
+        assert!(s_up.trend_er > 0.99);
+        assert!(s_up.gradient_active);
+        assert!((s_up.swing_hi - (100.0 + 29.0 * 0.5 + 0.3)).abs() < 1e-9);
+        // 摆动区间只取 extreme_lookback_bars（最近 20 根）。
+        assert!((s_up.swing_lo - (100.0 + 10.0 * 0.5 - 0.3)).abs() < 1e-9);
+
+        // 来回震荡：ER 低，不进入梯度模式。
+        let chop: Vec<Candle> = (0..30)
+            .map(|i| mk(i, if i % 2 == 0 { 100.0 } else { 100.5 }))
+            .collect();
+        let f_chop = crate::features::compute(&chop, &p).expect("features");
+        let s_chop = build(&chop, &f_chop, &p);
+        assert!(s_chop.trend_er < 0.2);
+        assert!(!s_chop.gradient_active);
     }
 }

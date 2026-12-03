@@ -12,10 +12,13 @@
   "coin_groups": {
     "research": {
       "description": "阻力带 / 锁仓对照回测专用（仅回测，不实盘）",
-      "symbols": ["XRP-USDT-SWAP"],
-      "leverage": 3,
+      "symbols": ["SOL-USDT-SWAP"],
+      "leverage": 69,
       "resistance_band": {
-        "enabled": true
+        "enabled": true,
+        "levels_per_rung": 3,
+        "rung_base_margin_usdt": 2.0,
+        "max_level_notional_usdt": 150.0
       }
     }
   },

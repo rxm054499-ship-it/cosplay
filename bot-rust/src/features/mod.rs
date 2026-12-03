@@ -20,9 +20,15 @@ pub struct FeatureSet {
     pub kdj_cross: i8,
     pub atr: f64,
     pub atr_rank: f64,
+    /// 最近一根 1m K 线的振幅百分比；由 orchestrator 在 15m 特征之后补入。
+    pub range_1m_pct: f64,
     pub vol_ratio: f64,
     pub vwap: f64,
     pub obv_slope: f64,
+    /// 最近 `shadow_sigma_n` 根的上影线/下影线/实体标准差。
+    pub sigma_upper_shadow: f64,
+    pub sigma_lower_shadow: f64,
+    pub sigma_body: f64,
 }
 
 pub fn compute(candles: &[Candle], p: &ResistanceBandParams) -> Option<FeatureSet> {
@@ -102,7 +108,10 @@ pub fn compute(candles: &[Candle], p: &ResistanceBandParams) -> Option<FeatureSe
         0.0
     };
 
-    let atr_rank = percentile_rank(&atr_series, *atr_series.last()?, p.atr_rank_n);
+    // ATR 用 z-score 衡量"当前波动相对窗口均值偏了多少个标准差"，
+    // 再映射到 0~1（logistic 近似正态 CDF），保留原有 0.95/0.60 阈值语义。
+    let atr_z = z_score(&atr_series, *atr_series.last()?, p.atr_rank_n);
+    let atr_rank = 1.0 / (1.0 + (-1.702 * atr_z).exp());
     let vol_ratio = {
         let n = p.vol_ma_n.min(volumes.len());
         let mean = volumes[volumes.len() - n..].iter().sum::<f64>() / n as f64;
@@ -114,6 +123,18 @@ pub fn compute(candles: &[Candle], p: &ResistanceBandParams) -> Option<FeatureSe
     };
     let vwap = vwap_last(&candles[candles.len() - p.vwap_n..])?;
     let obv_slope = obv_slope(&closes, &volumes, 20);
+
+    let sigma_n = p.shadow_sigma_n.max(2).min(candles.len());
+    let slice = &candles[candles.len() - sigma_n..];
+    let upper: Vec<f64> = slice
+        .iter()
+        .map(|c| (c.high - c.open.max(c.close)).max(0.0))
+        .collect();
+    let lower: Vec<f64> = slice
+        .iter()
+        .map(|c| (c.open.min(c.close) - c.low).max(0.0))
+        .collect();
+    let body: Vec<f64> = slice.iter().map(|c| (c.close - c.open).abs()).collect();
 
     Some(FeatureSet {
         close: closes[closes.len() - 1],
@@ -130,10 +151,43 @@ pub fn compute(candles: &[Candle], p: &ResistanceBandParams) -> Option<FeatureSe
         kdj_cross,
         atr,
         atr_rank,
+        range_1m_pct: 0.0,
         vol_ratio,
         vwap,
         obv_slope,
+        sigma_upper_shadow: weighted_std(&upper, p.shadow_sigma_halflife),
+        sigma_lower_shadow: weighted_std(&lower, p.shadow_sigma_halflife),
+        sigma_body: weighted_std(&body, p.shadow_sigma_halflife),
     })
+}
+
+/// 指数加权标准差：越新的样本权重越高（半衰期按 K 线根数）。
+fn weighted_std(values: &[f64], halflife: usize) -> f64 {
+    let n = values.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let hl = halflife.max(1) as f64;
+    let weights: Vec<f64> = (0..n)
+        .map(|i| 0.5f64.powf((n - 1 - i) as f64 / hl))
+        .collect();
+    let sw: f64 = weights.iter().sum();
+    if sw <= 0.0 {
+        return 0.0;
+    }
+    let mean = values
+        .iter()
+        .zip(&weights)
+        .map(|(v, w)| v * w)
+        .sum::<f64>()
+        / sw;
+    let var = values
+        .iter()
+        .zip(&weights)
+        .map(|(v, w)| w * (v - mean) * (v - mean))
+        .sum::<f64>()
+        / sw;
+    var.sqrt()
 }
 
 fn ema_series(values: &[f64], period: usize) -> Option<Vec<f64>> {
@@ -214,14 +268,19 @@ fn kdj_last(highs: &[f64], lows: &[f64], closes: &[f64], n: usize) -> Option<(f6
     Some((k, d, j, cross))
 }
 
-fn percentile_rank(series: &[f64], value: f64, window: usize) -> f64 {
+fn z_score(series: &[f64], value: f64, window: usize) -> f64 {
     let n = window.min(series.len());
-    if n == 0 {
-        return 0.5;
+    if n < 2 {
+        return 0.0;
     }
     let slice = &series[series.len() - n..];
-    let count = slice.iter().filter(|&&x| x <= value).count();
-    count as f64 / n as f64
+    let mean = slice.iter().sum::<f64>() / n as f64;
+    let var = slice.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n as f64;
+    let std = var.sqrt();
+    if !std.is_finite() || std <= 1e-12 {
+        return 0.0;
+    }
+    (value - mean) / std
 }
 
 fn vwap_last(candles: &[Candle]) -> Option<f64> {
@@ -292,6 +351,7 @@ mod tests {
             kdj_n: 3,
             atr_n: 3,
             atr_rank_n: 5,
+            vol_spike_1m_pct: 1.0,
             vol_ma_n: 3,
             vwap_n: 5,
             k_atr: 1.0,
@@ -310,10 +370,28 @@ mod tests {
             ext_buffer_atr: 0.05,
             ext_min_dist_w: 0.1,
             ext_max_dist_w: 10.0,
+            shadow_sigma_n: 32,
+            shadow_sigma_halflife: 16,
+            shadow_sigma_mult: 1.0,
             forecast_frac: 0.25,
-            forecast_widen_k: 0.2,
             forecast_max_shift_atr: 0.6,
             forecast_min_confidence: 0.55,
+            forecast_tail_n: 8,
+            skew_atr: 0.5,
+            counter_min_er: 0.4,
+            grad_step_frac: 0.125,
+            grad_min_depth_atr: 0.15,
+            grad_er_strong: 0.5,
+            grad_er_weak: 0.3,
+            trend_er_n: 32,
+            counter_swing_buffer_atr: 0.25,
+            grad_add_rungs: 2,
+            tp_levels: 3,
+            tp_min_profit_bps: 12.0,
+            tp_step_atr: 0.5,
+            tp_requote_ms: 30_000,
+            tp_requote_bps: 5.0,
+            tp_dust_notional_usdt: 10.0,
             entry_ext_depth_atr: 0.35,
             entry_ext_inside_atr: 0.15,
             entry_center_z: 1.0,
@@ -321,7 +399,6 @@ mod tests {
             entry_zone_hi: 1.15,
             entry_sigma_frac: 0.18,
             min_entry_score: 0.6,
-            min_edge_bps: 1.0,
             fail_z: 2.1,
             secondary_size_frac: 0.3,
             levels_per_rung: 3,
@@ -365,7 +442,6 @@ mod tests {
             breakout_vol_ratio: 1.5,
             breakout_retest_depth_atr: 0.20,
             breakout_fail_atr: 0.80,
-            breakout_tp_atr: 2.00,
             breakout_quality_min_eff: 0.20,
             breakout_quality_max_bar_atr: 3.0,
             breakout_quality_size_frac: 0.5,
@@ -380,6 +456,56 @@ mod tests {
         assert!((f.ema_slow - 100.0).abs() < 1e-9);
         assert!(f.atr > 0.0);
         assert!((f.vwap - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn computes_shadow_and_body_sigma() {
+        let mut candles = Vec::new();
+        for i in 0..40 {
+            candles.push(if i % 2 == 0 {
+                Candle {
+                    ts_ms: i as i64,
+                    open: 100.0,
+                    high: 104.0,
+                    low: 97.0,
+                    close: 101.0,
+                    volume: 10.0,
+                }
+            } else {
+                Candle {
+                    ts_ms: i as i64,
+                    open: 100.0,
+                    high: 101.0,
+                    low: 99.0,
+                    close: 100.0,
+                    volume: 10.0,
+                }
+            });
+        }
+        let f = compute(&candles, &params()).expect("features");
+        // 时间加权后 [3,1] 交替的 σ 仍在 1.0 附近，实体 σ 在 0.5 附近。
+        assert!((f.sigma_upper_shadow - 1.0).abs() < 0.15);
+        assert!((f.sigma_lower_shadow - 1.0).abs() < 0.15);
+        assert!((f.sigma_body - 0.5).abs() < 0.1);
+    }
+
+    #[test]
+    fn sigma_weights_recent_candles_more() {
+        // 前 31 根无影线，最后一根上影线 10 → 加权后应明显高于等权 σ（≈1.74）。
+        let mut candles = Vec::new();
+        for i in 0..32 {
+            candles.push(Candle {
+                ts_ms: i as i64,
+                open: 100.0,
+                high: if i == 31 { 110.0 } else { 100.0 },
+                low: 100.0,
+                close: 100.0,
+                volume: 10.0,
+            });
+        }
+        let f = compute(&candles, &params()).expect("features");
+        assert!(f.sigma_upper_shadow > 1.9);
+        assert!((f.sigma_lower_shadow).abs() < 1e-9);
     }
 
     #[test]

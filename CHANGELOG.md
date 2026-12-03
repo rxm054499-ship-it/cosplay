@@ -39,8 +39,21 @@
 - 新增 `regime/` 突破切轨：连续 N 根 15m 收盘突破极值轨且量能/动量同向时，进入 `breakout_up/down`；只做顺势回踩（旧极值轨转支撑/阻力），突破期放行 `ATR_rank>95` 入场，出场上限价改为 `breakout_tp_atr`、失效轨 `breakout_fail_atr`；顺势仓在 management 中跳过软减仓/锁仓。该判定无状态，重启可重现。
 - 回测报告：决策/平仓原因中文化；每币种输出 15m / 1h / 4h / 1d 多周期图（日图最后），叠加阻力带上/下轨、中枢、极值轨、候选档位线与切轨状态。
 - 极值轨改为**指数加权分位**（`extreme_decay_halflife`）：越新的高低点权重越高，旧极值随半衰期自然衰减，降低等权分位对陈旧高点的粘滞。
-- 新增**预测阻力轨**（`forecast_frac / forecast_widen_k / forecast_max_shift_atr / forecast_min_confidence`）：用窗口首/尾各 25% 的均值定方向，只向下一段外推，中枢偏移受 ATR 限幅、带宽仅轻微扩张；Range 且置信度达标时，入场锚点改用预测轨提前挂单。置信度不足时不输出预测轨。报告叠加预测上/下轨。
+- 新增**预测阻力轨**（`forecast_frac / forecast_widen_k / forecast_vol_boost / forecast_max_shift_atr / forecast_min_confidence`）：用窗口首/尾各 25% 的均值定方向，只向下一段外推；ATR 分位越高（波动骤增）顺势侧外推与加宽越明显，平静时保持收敛；中枢偏移受 ATR 限幅，带宽受 `band_max_bps` 约束。Range 且置信度达标时，入场锚点改用预测轨提前挂单；置信度不足时不输出预测轨。报告叠加预测上/下轨。
 - 突破入场新增 **1m 质量双闸门**（`breakout_quality_min_eff / breakout_quality_max_bar_atr / breakout_quality_size_frac`）：突破当根 1m 方向效率不足或单根冲击过大（或数据缺失）时按比例降仓，reason 标记 `_lowq`，不再按满仓追突破。
+- 委托带改为铺在**预测轨 ↔ 已确认极值轨**之间，按正态分布梯度分配；波动骤增（ATR 分位 > 95%）时只暂停逆势侧，顺势侧保留委托，并撤掉逆势挂单。
+- 回测报告新增委托带绘制：展示**模型想象**的委托带（只看结构轨，不依赖是否成交/是否有挂单），绿色=多头、红色=空头、灰色虚线=波动骤增暂停的逆势仓；带内短线粗细表示正态权重；持仓时同时展示下一档加仓带。
+- 新增**趋势偏斜**（`skew_atr / counter_min_er / trend_er_n`）：用 15m 方向效率比（ER）与 `slope_ema` 得到趋势偏斜，整条委托带沿趋势方向平移——优势方更靠近价格（不再滞后），逆势方更远（不再提前）；顺势侧回踩深度收窄、逆势侧加深，ER 超阈值时逆势侧再提高确认分并缩仓。
+- 新增**梯度回撤阶梯**（`grad_step_frac / grad_min_depth_atr / grad_er_strong / grad_er_weak`）：ER 达阈值进入梯度模式，顺势侧改从摆动高/低点按 1/8、1/4、3/8、1/2 取档挂回撤单；ER 越强只允许浅档（1/8、1/4），越弱允许深档。梯度模式下不再因区间结构失效（低包含/未触及/趋势过强）而完全放弃入场。
+- 新增**趋势追仓与逆势延迟**（`counter_swing_buffer_atr / grad_add_rungs`）：梯度模式下持仓顺势侧改用摆动高/低点的 1/8、1/4 档**限价**加仓（全部为限价单，不使用 trigger/市价），并在基础 rung 外额外允许 `grad_add_rungs` 档，摆动极值移动时加仓价随之跟随，解决“大顺势不追仓”；逆势侧想象带改挂在大摆动极值之外 `counter_swing_buffer_atr`，且需 KDJ 反向交叉确认，避免“大逆势刚启动就进场”。
+- 新增**碎仓保护**：剩余仓位名义 ≤ `tp_dust_notional_usdt`（默认 10 USDT）且价格已覆盖成本+费用时，一次性挂 reduce-only 限价单平掉（`band_tp_dust`），避免高杠杆下碎仓被强平。
+- 超大波动阀门改为**单根 1m 振幅**：`(high-low)/close ≥ vol_spike_1m_pct`（默认 1%）时暂停逆势侧并撤其挂单，不再依赖 15m ATR 分位；`atr_rank` 仍用于锁仓触发与评分。
+- ATR 波动阀门由"当前值在历史中的百分位"改为 **z-score**：`(ATR - 窗口均值) / 窗口标准差`，再经 logistic 映射回 0~1，原有 `0.95` 暂停逆势、`0.60` 锁仓触发等阈值语义不变；窗口仍由 `atr_rank_n` 控制。
+- 入场不再用趋势/动量/评分/价差阀门：结构可用时直接在「极值轨—预测轨」区间提前挂双边限价单，仅保留 ATR 分位 >0.95 时暂停逆势侧；结构有效性不再看带内包含率与触及次数。
+- 删除不再生效的参数：`forecast_widen_k`、`forecast_vol_boost`、`breakout_tp_atr`、`min_edge_bps`。
+- 极值轨入场带改用**影线/实体标准差**：按最近 `shadow_sigma_n` 根统计上影线、下影线、实体标准差（指数加权，半衰期 `shadow_sigma_halflife`，越新权重越高）；极值外侧深度 = `shadow_sigma_mult × 对应影线σ`，内侧宽度 = `shadow_sigma_mult × 实体σ`（均不低于 `ext_buffer_atr × ATR`）；**极值预测轨 `hi_next/lo_next` 改为「`forecast_tail_n` 短窗口极值 + 影线σ + 0.1ATR」并限制在中枢之外**，极值更新即修正，不再按整条带宽度慢速外推。趋势偏斜、摆动梯度追仓与波动暂停阀门保持不变。
+- 止盈改为**梯度限价单**：盈利覆盖 `tp_min_profit_bps`（手续费+滑点）后，从成本价起按 `tp_step_atr × ATR` 分 `tp_levels` 档挂 reduce-only 限价单，不再依赖中枢；价格或数量偏离目标、且已挂满 `tp_requote_ms`（默认 30s）时自动撤旧挂新，偏离阈值 `tp_requote_bps`。
+- 移除**止损与全平退出**：不再挂 `algo_sl`（含对冲仓止损），`management` 不再因结构失效 / `hard_stop_roe` / 锁仓超时发出全平；只保留软减仓、锁仓、分批解锁与梯度限价止盈。软减仓与解锁改为贴近现价的 **reduce-only 限价单**（平多挂在现价上方、平空挂在现价下方），不再使用市价单。持仓在结构失效或深套时一律扛单，由锁仓/减仓管理风险。
 - 新增 Rust 单测 41 项（含 1m 微结构、突破切轨、双边账本：同 symbol 多空并存、reduce 只平对应方向、净仓拒绝反向开仓）、Python/parity 契约测试 125 项；`cargo test`、`pytest`、`check-config` 均通过。
 
 ### 文档与变更记录初始化

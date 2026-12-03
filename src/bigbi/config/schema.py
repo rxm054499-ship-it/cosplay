@@ -49,7 +49,8 @@ class ResistanceBandConfig(BaseModel):
     macd_signal: int = Field(default=9, ge=2)
     kdj_n: int = Field(default=9, ge=2)
     atr_n: int = Field(default=14, ge=2)
-    atr_rank_n: int = Field(default=100, ge=5)
+    atr_rank_n: int = Field(default=100, ge=5)  # ATR z-score 窗口
+    vol_spike_1m_pct: float = Field(default=1.0, gt=0)  # 1m 振幅阈值(%)
     vol_ma_n: int = Field(default=20, ge=2)
     vwap_n: int = Field(default=96, ge=5)
 
@@ -70,12 +71,34 @@ class ResistanceBandConfig(BaseModel):
     ext_buffer_atr: float = Field(default=0.05, ge=0)
     ext_min_dist_w: float = Field(default=0.55, gt=0)
     ext_max_dist_w: float = Field(default=1.45, gt=0)
+    shadow_sigma_n: int = Field(default=32, ge=2)
+    shadow_sigma_halflife: int = Field(default=16, ge=1)
+    shadow_sigma_mult: float = Field(default=1.0, ge=0)
 
     # forecast（预测阻力轨：首/尾 25% 窗口定方向，ATR 限幅）
     forecast_frac: float = Field(default=0.25, gt=0, le=1)
-    forecast_widen_k: float = Field(default=0.2, ge=0)
     forecast_max_shift_atr: float = Field(default=0.6, ge=0)
     forecast_min_confidence: float = Field(default=0.55, ge=0, le=1)
+    forecast_tail_n: int = Field(default=8, ge=2)
+
+    # trend（趋势偏斜与梯度回撤阶梯）
+    skew_atr: float = Field(default=0.5, ge=0)
+    counter_min_er: float = Field(default=0.4, ge=0, le=1)
+    grad_step_frac: float = Field(default=0.125, gt=0, lt=1)
+    grad_min_depth_atr: float = Field(default=0.15, ge=0)
+    grad_er_strong: float = Field(default=0.5, ge=0, le=1)
+    grad_er_weak: float = Field(default=0.3, ge=0, le=1)
+    trend_er_n: int = Field(default=32, ge=2)
+    counter_swing_buffer_atr: float = Field(default=0.25, ge=0)
+    grad_add_rungs: int = Field(default=2, ge=0)
+
+    # 止盈：盈利覆盖手续费后按 ATR 梯度挂限价单，并按需重挂
+    tp_levels: int = Field(default=3, ge=1)
+    tp_min_profit_bps: float = Field(default=12.0, ge=0)
+    tp_step_atr: float = Field(default=0.5, ge=0)
+    tp_requote_ms: int = Field(default=30000, ge=0)
+    tp_requote_bps: float = Field(default=5.0, ge=0)
+    tp_dust_notional_usdt: float = Field(default=10.0, ge=0)
 
     # entry
     entry_ext_depth_atr: float = Field(default=0.35, ge=0)
@@ -85,7 +108,6 @@ class ResistanceBandConfig(BaseModel):
     entry_zone_hi: float = Field(default=1.15, gt=0)
     entry_sigma_frac: float = Field(default=0.18, gt=0)
     min_entry_score: float = Field(default=0.62, ge=0, le=1)
-    min_edge_bps: float = Field(default=20.0, ge=0)
     fail_z: float = Field(default=2.10, gt=0)
     secondary_size_frac: float = Field(default=0.30, ge=0, le=1)
 
@@ -139,7 +161,6 @@ class ResistanceBandConfig(BaseModel):
     breakout_vol_ratio: float = Field(default=1.5, gt=0)
     breakout_retest_depth_atr: float = Field(default=0.20, ge=0)
     breakout_fail_atr: float = Field(default=0.80, ge=0)
-    breakout_tp_atr: float = Field(default=2.00, gt=0)
 
     # breakout quality（突破当根的 1m 质量双闸门）
     breakout_quality_min_eff: float = Field(default=0.20, ge=0, le=1)
@@ -154,6 +175,8 @@ class ResistanceBandConfig(BaseModel):
             raise ValueError("entry_zone_lo 必须小于 entry_zone_hi")
         if self.ext_min_dist_w >= self.ext_max_dist_w:
             raise ValueError("ext_min_dist_w 必须小于 ext_max_dist_w")
+        if self.grad_er_weak > self.grad_er_strong:
+            raise ValueError("grad_er_weak 不能大于 grad_er_strong")
         if self.anchor_mode not in {"extreme", "band"}:
             raise ValueError("anchor_mode 只能是 extreme 或 band")
         return self

@@ -196,6 +196,8 @@ pub struct ResistanceBandParams {
     pub kdj_n: usize,
     pub atr_n: usize,
     pub atr_rank_n: usize,
+    /// 单根 1m K 线振幅（(high-low)/close）超过该百分比即视为超大波动，暂停逆势侧。
+    pub vol_spike_1m_pct: f64,
     pub vol_ma_n: usize,
     pub vwap_n: usize,
 
@@ -217,16 +219,56 @@ pub struct ResistanceBandParams {
     pub ext_buffer_atr: f64,
     pub ext_min_dist_w: f64,
     pub ext_max_dist_w: f64,
+    /// 影线/实体标准差的统计窗口（15m 根）。
+    pub shadow_sigma_n: usize,
+    /// 影线/实体标准差的指数加权半衰期（15m 根）：越新的 K 线权重越高。
+    pub shadow_sigma_halflife: usize,
+    /// 极值带宽度 = 该系数 × 对应标准差。
+    pub shadow_sigma_mult: f64,
 
     // forecast（预测阻力轨：用窗口尾部方向外推下一轨）
     /// 用于估方向的窗口尾部占比（0~1，乘 vwap_n 得到外推根数）。
     pub forecast_frac: f64,
-    /// 预测带宽随首尾漂移的放大系数（相对 ATR，最多 +1 倍）。
-    pub forecast_widen_k: f64,
     /// 预测中枢相对当前中枢的最大偏移（ATR 倍数）。
     pub forecast_max_shift_atr: f64,
     /// 预测轨生效所需的最低置信度。
     pub forecast_min_confidence: f64,
+    /// 预测轨取极值的短窗口（15m 根）：越小，波动骤增后轨道修正越快。
+    pub forecast_tail_n: usize,
+
+    // trend（趋势偏斜与梯度回撤阶梯）
+    /// 趋势偏斜平移幅度（ATR 倍数，按 slope_ema×ER 缩放）。
+    pub skew_atr: f64,
+    /// 逆势侧确认阈值：15m ER 超过它时逆势带推远并缩仓。
+    pub counter_min_er: f64,
+    /// 梯度回撤步长（占摆动区间比例，0.125 = 1/8）。
+    pub grad_step_frac: f64,
+    /// 梯度回撤最小深度（ATR 倍数）。
+    pub grad_min_depth_atr: f64,
+    /// 强趋势 ER 阈值（只用 1/8、1/4 浅回撤档）。
+    pub grad_er_strong: f64,
+    /// 弱趋势 ER 阈值（≥ 它才启用梯度阶梯）。
+    pub grad_er_weak: f64,
+    /// 计算 15m 效率比的窗口根数。
+    pub trend_er_n: usize,
+    /// 逆势入场：必须越过大摆动极值多少 ATR 才允许反向挂单。
+    pub counter_swing_buffer_atr: f64,
+    /// 梯度模式下在基础 rung 之外额外允许的追仓档数。
+    pub grad_add_rungs: usize,
+
+    // take profit（梯度限价止盈 + 定期重挂）
+    /// 止盈梯度档数（按仓位均分）。
+    pub tp_levels: usize,
+    /// 第一档止盈的最低盈利（bps，覆盖双边手续费与滑点）。
+    pub tp_min_profit_bps: f64,
+    /// 每档之间的间隔（ATR 倍数）。
+    pub tp_step_atr: f64,
+    /// 允许重挂止盈的最小间隔（毫秒）；期间不撤不挂。
+    pub tp_requote_ms: i64,
+    /// 触发重挂的价格偏离阈值（bps）。
+    pub tp_requote_bps: f64,
+    /// 碎仓阈值（USDT 名义）：低于该值时一次性挂单平掉；<=0 关闭。
+    pub tp_dust_notional_usdt: f64,
 
     // entry
     pub entry_ext_depth_atr: f64,
@@ -236,7 +278,6 @@ pub struct ResistanceBandParams {
     pub entry_zone_hi: f64,
     pub entry_sigma_frac: f64,
     pub min_entry_score: f64,
-    pub min_edge_bps: f64,
     pub fail_z: f64,
     pub secondary_size_frac: f64,
 
@@ -290,7 +331,6 @@ pub struct ResistanceBandParams {
     pub breakout_vol_ratio: f64,
     pub breakout_retest_depth_atr: f64,
     pub breakout_fail_atr: f64,
-    pub breakout_tp_atr: f64,
 
     // breakout quality（突破当根的 1m 质量双闸门）
     pub breakout_quality_min_eff: f64,
@@ -337,6 +377,7 @@ pub mod tests_support {
             kdj_n: 3,
             atr_n: 3,
             atr_rank_n: 5,
+            vol_spike_1m_pct: 1.0,
             vol_ma_n: 3,
             vwap_n: 5,
             k_atr: 1.0,
@@ -355,10 +396,28 @@ pub mod tests_support {
             ext_buffer_atr: 0.05,
             ext_min_dist_w: 0.1,
             ext_max_dist_w: 10.0,
+            shadow_sigma_n: 32,
+            shadow_sigma_halflife: 16,
+            shadow_sigma_mult: 1.0,
             forecast_frac: 0.25,
-            forecast_widen_k: 0.2,
             forecast_max_shift_atr: 0.6,
             forecast_min_confidence: 0.55,
+            forecast_tail_n: 8,
+            skew_atr: 0.5,
+            counter_min_er: 0.4,
+            grad_step_frac: 0.125,
+            grad_min_depth_atr: 0.15,
+            grad_er_strong: 0.5,
+            grad_er_weak: 0.3,
+            trend_er_n: 32,
+            counter_swing_buffer_atr: 0.25,
+            grad_add_rungs: 2,
+            tp_levels: 3,
+            tp_min_profit_bps: 12.0,
+            tp_step_atr: 0.5,
+            tp_requote_ms: 30_000,
+            tp_requote_bps: 5.0,
+            tp_dust_notional_usdt: 10.0,
             entry_ext_depth_atr: 0.35,
             entry_ext_inside_atr: 0.15,
             entry_center_z: 1.0,
@@ -366,7 +425,6 @@ pub mod tests_support {
             entry_zone_hi: 1.15,
             entry_sigma_frac: 0.18,
             min_entry_score: 0.6,
-            min_edge_bps: 1.0,
             fail_z: 2.1,
             secondary_size_frac: 0.3,
             levels_per_rung: 3,
@@ -410,7 +468,6 @@ pub mod tests_support {
             breakout_vol_ratio: 1.5,
             breakout_retest_depth_atr: 0.20,
             breakout_fail_atr: 0.80,
-            breakout_tp_atr: 2.00,
             breakout_quality_min_eff: 0.20,
             breakout_quality_max_bar_atr: 3.0,
             breakout_quality_size_frac: 0.5,

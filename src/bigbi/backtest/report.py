@@ -309,19 +309,91 @@ def _price_svg(
         hull = lo_pts + list(reversed(hi_pts))
         band_area = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in hull) + " Z"
 
+    def entry_color(entry: dict) -> str:
+        if entry.get("paused"):
+            return "#94a3b8"
+        return "#16a34a" if entry.get("side") == "long" else "#dc2626"
+
     ladder_marks = []
-    for row in sampled:
+    band_points: dict[str, dict[int, list[float]]] = {}
+    for idx, row in enumerate(sampled):
+        ts = int(row["ts_ms"])
         for entry in row.get("entries") or []:
-            color = "#16a34a" if entry.get("side") == "long" else "#dc2626"
-            for price in entry.get("prices") or []:
+            color = entry_color(entry)
+            band_lo = _finite(entry.get("band_lo"))
+            band_hi = _finite(entry.get("band_hi"))
+            if band_lo is None or band_hi is None or band_hi <= band_lo:
+                continue
+            key = "paused" if entry.get("paused") else str(entry.get("side") or "long")
+            span = band_points.setdefault(key, {}).get(idx)
+            if span is None:
+                band_points[key][idx] = [band_lo, band_hi]
+            else:
+                span[0] = min(span[0], band_lo)
+                span[1] = max(span[1], band_hi)
+            prices = entry.get("prices") or []
+            weights = entry.get("weights") or []
+            if not prices:
+                continue
+            max_w = max([float(w) for w in weights] + [1e-9])
+            for i, price in enumerate(prices):
                 value = _finite(price)
                 if value is None:
                     continue
-                x, y = pt(int(row["ts_ms"]), value)
+                w = float(weights[i]) if i < len(weights) else 1.0 / len(prices)
+                x2, y = pt(ts, value)
+                stroke_w = 0.8 + 2.4 * min(1.0, w / max_w)
+                opacity = 0.35 + 0.55 * min(1.0, w / max_w)
                 ladder_marks.append(
-                    f"<line x1='{x - 4:.1f}' y1='{y:.1f}' x2='{x + 4:.1f}' y2='{y:.1f}' "
-                    f"stroke='{color}' stroke-width='1.8' stroke-opacity='0.85'/>"
+                    f"<line x1='{x2 - 3.5:.1f}' y1='{y:.1f}' x2='{x2 + 3.5:.1f}' y2='{y:.1f}' "
+                    f"stroke='{color}' stroke-width='{stroke_w:.2f}' stroke-opacity='{opacity:.2f}'/>"
                 )
+
+    # 委托带做成背景色块（和阻力带底色同一层），曲线始终画在它上面。
+    band_colors = {"long": "#16a34a", "short": "#dc2626", "paused": "#94a3b8"}
+    order_band_areas = []
+    for key, idx_map in band_points.items():
+        indices = sorted(idx_map)
+        runs: list[list[int]] = []
+        cur = [indices[0]]
+        for i in indices[1:]:
+            if i == cur[-1] + 1:
+                cur.append(i)
+            else:
+                runs.append(cur)
+                cur = [i]
+        runs.append(cur)
+        color = band_colors.get(key, "#94a3b8")
+        fill_opacity = "0.10" if key == "paused" else "0.14"
+        stroke = (
+            f" stroke='{color}' stroke-width='0.8' stroke-dasharray='4 3'"
+            if key == "paused"
+            else " stroke='none'"
+        )
+        for run in runs:
+            if len(run) == 1:
+                band_lo, band_hi = idx_map[run[0]]
+                x = pt(int(sampled[run[0]]["ts_ms"]), band_lo)[0]
+                order_band_areas.append(
+                    f"<line x1='{x:.1f}' y1='{pt(0, band_hi)[1]:.1f}' "
+                    f"x2='{x:.1f}' y2='{pt(0, band_lo)[1]:.1f}' "
+                    f"stroke='{color}' stroke-width='2.0' stroke-opacity='0.25'/>"
+                )
+                continue
+            top_edge = []
+            bottom_edge = []
+            for i in run:
+                band_lo, band_hi = idx_map[i]
+                x = pt(int(sampled[i]["ts_ms"]), band_lo)[0]
+                top_edge.append((x, pt(0, band_hi)[1]))
+                bottom_edge.append((x, pt(0, band_lo)[1]))
+            d = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in top_edge)
+            d += " L" + " L".join(
+                f"{x:.2f},{y:.2f}" for x, y in reversed(bottom_edge)
+            ) + " Z"
+            order_band_areas.append(
+                f"<path d='{d}' fill='{color}' fill-opacity='{fill_opacity}'{stroke}/>"
+            )
 
     marks = []
     for fill in fills:
@@ -369,18 +441,25 @@ def _price_svg(
     return f"""
 <svg viewBox="0 0 {width} {height}" class="price" role="img" aria-label="{_esc(symbol)} 价格与阻力带">
   <rect x="{left}" y="{top}" width="{plot_w}" height="{plot_h}" fill="#f8fafc"/>
+  <g class="layer-band">
   <path d="{band_area}" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
   <path d="{series_path('lo')}" fill="none" stroke="#16a34a" stroke-width="1.5"/>
   <path d="{series_path('hi')}" fill="none" stroke="#dc2626" stroke-width="1.5"/>
   <path d="{series_path('center')}" fill="none" stroke="#2563eb" stroke-width="1.1" stroke-dasharray="6 4"/>
+  </g>
+  <g class="layer-extreme">
   <path d="{series_path('extreme_lo')}" fill="none" stroke="#f59e0b" stroke-width="1.0" stroke-dasharray="2 3"/>
   <path d="{series_path('extreme_hi')}" fill="none" stroke="#f59e0b" stroke-width="1.0" stroke-dasharray="2 3"/>
+  </g>
+  <g class="layer-forecast">
   <path d="{series_path('lo_next')}" fill="none" stroke="#16a34a" stroke-width="1.0" stroke-dasharray="7 5" stroke-opacity="0.65"/>
   <path d="{series_path('hi_next')}" fill="none" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="7 5" stroke-opacity="0.65"/>
+  </g>
+  <g class="layer-orders">{''.join(order_band_areas)}</g>
   {price_layer}
-  {''.join(ladder_marks)}
-  {''.join(marks)}
-  {rail_labels}
+  <g class="layer-orders">{''.join(ladder_marks)}</g>
+  <g class="layer-fills">{''.join(marks)}</g>
+  <g class="layer-band">{rail_labels}</g>
   <text x="8" y="{top + 10}" class="axis">{_num(hi, 4)}</text>
   <text x="8" y="{top + plot_h}" class="axis">{_num(lo, 4)}</text>
   <text x="{left}" y="{height - 8}" class="axis">{_esc(ts_to_str(ts0))}</text>
@@ -583,18 +662,21 @@ def render_html(out: dict, payload: dict) -> str:
     for sym in symbols:
         candles = payload.get("candles", {}).get(sym, [])
         band = band_by_symbol.get(sym, [])
-        panels = "".join(
+        blocks = [
             f"<div class='tf'><div class='tf-title'>{label}</div>"
             f"{_price_svg(sym, candles, fills, start_ms, end_ms, band, tf_ms)}</div>"
             for label, tf_ms in timeframes
-        )
+        ]
+        # σ 已并入结构层的极值预测轨，这里不再单独画标准差面板。
+        panels = "".join(blocks)
         price_parts.append(
             f"<section class='card chart-card'><h3>{_esc(sym)}</h3>{panels}"
             f"{_band_status_note(band)}"
             f"<p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后）；"
             f"红色实线=上轨（空头阻力），绿色实线=下轨（多头支撑），蓝色虚线=EMA快慢均线中值，橙色点线=极值轨；"
-            f"红/绿长虚线=预测上/下轨（首/尾25%窗口定方向，偏移受ATR约束）；"
+            f"红/绿长虚线=预测上/下轨（首/尾25%定方向，波动骤增顺势放大，并按影线σ向外修正）；"
             f"绿色/红色短线=候选多头/空头档位；"
+            f"绿/红半透明色块=模型想象的多头/空头委托带（短线粗细=正态权重，不依赖是否成交），灰色虚线带=波动骤增暂停的逆势仓；"
             f"<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 "
             f"（实心=开仓/加仓，空心=平仓/减仓）。</p></section>"
         )
@@ -659,6 +741,8 @@ def render_html(out: dict, payload: dict) -> str:
   .note {{ background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
            padding: 12px 14px; color: #1e3a8a; margin: 16px 0; }}
   details {{ margin-top: 10px; }} summary {{ cursor: pointer; color: #1d4ed8; }}
+.layer-controls{{display:flex;flex-wrap:wrap;gap:16px;margin:8px 0 16px;font-size:13px;color:#334155}}
+.layer-controls label{{display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none}}
 </style>
 </head>
 <body>
@@ -676,6 +760,22 @@ def render_html(out: dict, payload: dict) -> str:
 </section>
 
 <h2>各币种价格与委托位置</h2>
+<div class="layer-controls">
+  <label><input type="checkbox" data-layer="layer-band" checked> 抵抗带</label>
+  <label><input type="checkbox" data-layer="layer-orders" checked> 委托带</label>
+  <label><input type="checkbox" data-layer="layer-extreme" checked> 极值轨</label>
+  <label><input type="checkbox" data-layer="layer-forecast" checked> 预测轨</label>
+  <label><input type="checkbox" data-layer="layer-fills" checked> 成交点</label>
+</div>
+<script>
+document.querySelectorAll('.layer-controls input[data-layer]').forEach(function (cb) {{
+  cb.addEventListener('change', function () {{
+    document.querySelectorAll('g.' + cb.dataset.layer).forEach(function (g) {{
+      g.style.display = cb.checked ? '' : 'none';
+    }});
+  }});
+}});
+</script>
 <div class="grid">{price_charts}</div>
 
 <h2>决策原因分析</h2>

@@ -141,9 +141,13 @@ mod tests {
             kdj_cross: 1,
             atr: 1.0,
             atr_rank: 0.5,
+            range_1m_pct: 0.0,
             vol_ratio,
             vwap: 100.0,
             obv_slope: 0.1,
+            sigma_upper_shadow: 0.2,
+            sigma_lower_shadow: 0.2,
+            sigma_body: 0.1,
         }
     }
 
@@ -165,6 +169,10 @@ mod tests {
             forecast_confidence: 0.0,
             forecast_active: false,
             trend_strength: 1.0,
+            trend_er: 0.0,
+            gradient_active: false,
+            swing_hi: 102.2,
+            swing_lo: 97.8,
             containment: 0.8,
             touches_lo: 3,
             touches_hi: 3,

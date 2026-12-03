@@ -28,7 +28,6 @@ pub enum ManagementAction {
         stage: u8,
         reason: String,
     },
-    CloseAll { reason: String },
     CancelEntries,
 }
 
@@ -59,12 +58,6 @@ pub fn manage(input: &ManagementInput<'_>, trend_mode: bool) -> Vec<ManagementAc
     let breakdown = !s.valid || z.abs() > p.fail_z;
 
     if let Some(hedge) = input.hedge {
-        if breakdown || roe <= -p.hard_stop_roe {
-            return vec![ManagementAction::CloseAll {
-                reason: "band_closeall_invalid".into(),
-            }];
-        }
-
         let held_ms = if hedge.opened_ms > 0 {
             input.now_ms.saturating_sub(hedge.opened_ms)
         } else {
@@ -74,9 +67,7 @@ pub fn manage(input: &ManagementInput<'_>, trend_mode: bool) -> Vec<ManagementAc
             && held_ms > p.lock_max_bars as i64 * 60_000
         {
             if input.state.unlock_stage >= 2 {
-                return vec![ManagementAction::CloseAll {
-                    reason: "band_lock_timeout".into(),
-                }];
+                return Vec::new();
             }
             return vec![ManagementAction::CloseHedge {
                 fraction: 0.5,
@@ -116,12 +107,6 @@ pub fn manage(input: &ManagementInput<'_>, trend_mode: bool) -> Vec<ManagementAc
             }
         }
         return Vec::new();
-    }
-
-    if breakdown || roe <= -p.hard_stop_roe {
-        return vec![ManagementAction::CloseAll {
-            reason: "band_closeall_invalid".into(),
-        }];
     }
 
     if !trend_mode && !input.state.soft_reduce_done && roe <= -p.soft_reduce_roe {
@@ -220,9 +205,13 @@ mod tests {
             kdj_cross: -1,
             atr: 1.0,
             atr_rank: 0.8,
+            range_1m_pct: 0.0,
             vol_ratio: 1.0,
             vwap: 100.0,
             obv_slope: -0.2,
+            sigma_upper_shadow: 0.2,
+            sigma_lower_shadow: 0.2,
+            sigma_body: 0.1,
         }
     }
 
@@ -244,6 +233,10 @@ mod tests {
             forecast_confidence: 0.0,
             forecast_active: false,
             trend_strength: 1.0,
+            trend_er: 0.0,
+            gradient_active: false,
+            swing_hi: 103.0,
+            swing_lo: 97.0,
             containment: 0.8,
             touches_lo: 3,
             touches_hi: 3,
@@ -403,16 +396,15 @@ mod tests {
     }
 
     #[test]
-    fn trend_mode_keeps_hard_stop_close_all() {
-        let mut p = params();
-        p.hard_stop_roe = 5.0;
+    fn breakdown_never_full_closes() {
+        let p = params();
         let f = features();
-        let s = structure();
+        let mut s = structure();
+        s.valid = false;
         let pos = primary();
-        let st = state();
-        let actions = manage(&input(&p, &f, &s, &pos, &st, Some("long_short_mode")), true);
-        assert!(actions
-            .iter()
-            .any(|a| matches!(a, ManagementAction::CloseAll { .. })));
+        let st = state(); // soft_reduce_done = true
+        let actions = manage(&input(&p, &f, &s, &pos, &st, Some("net_mode")), false);
+        // 不再有任何全平/止损退出：结构失效也只抗单。
+        assert!(actions.is_empty());
     }
 }
