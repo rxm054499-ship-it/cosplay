@@ -101,7 +101,7 @@ class ResistanceBandConfig(BaseModel):
     # 止盈：盈利覆盖手续费后按 ATR 梯度挂限价单，并按需重挂
     tp_levels: int = Field(default=3, ge=1)
     tp_min_profit_bps: float = Field(default=12.0, ge=0)
-    tp_step_atr: float = Field(default=0.5, ge=0)
+    tp_step_atr: float = Field(default=0.27, ge=0)
     tp_requote_ms: int = Field(default=30000, ge=0)
     tp_requote_bps: float = Field(default=5.0, ge=0)
 
