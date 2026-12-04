@@ -59,6 +59,8 @@ class ResistanceBandConfig(BaseModel):
     k_sigma: float = Field(default=1.0, gt=0)
     band_min_bps: float = Field(default=30.0, gt=0)
     band_max_bps: float = Field(default=250.0, gt=0)
+    # 中枢向现价靠拢比例（0=纯 EMA 中值，1=完全跟随现价）：降低趋势中的带滞后。
+    band_center_follow: float = Field(default=0.6, ge=0, le=1)
     band_containment_min: float = Field(default=0.70, ge=0, le=1)
     touch_min: int = Field(default=2, ge=0)
     skew_norm: float = Field(default=1.0, gt=0)
@@ -71,6 +73,10 @@ class ResistanceBandConfig(BaseModel):
     ext_buffer_atr: float = Field(default=0.05, ge=0)
     ext_min_dist_w: float = Field(default=0.55, gt=0)
     ext_max_dist_w: float = Field(default=1.45, gt=0)
+    # 极值轨与现价的间距约束（ATR 倍数）：顺势侧防贴噪、逆势侧防滞后。
+    ext_min_gap_atr: float = Field(default=1.2, ge=0)
+    # 趋势不对称强度（宽度单位）：强势上涨时下轨收紧、上轨放宽（下跌镜像）。
+    ext_trend_asym: float = Field(default=1.5, ge=0, le=2)
     shadow_sigma_n: int = Field(default=32, ge=2)
     shadow_sigma_halflife: int = Field(default=16, ge=1)
     shadow_sigma_mult: float = Field(default=1.0, ge=0)
@@ -98,7 +104,6 @@ class ResistanceBandConfig(BaseModel):
     tp_step_atr: float = Field(default=0.5, ge=0)
     tp_requote_ms: int = Field(default=30000, ge=0)
     tp_requote_bps: float = Field(default=5.0, ge=0)
-    tp_dust_notional_usdt: float = Field(default=10.0, ge=0)
 
     # entry
     entry_ext_depth_atr: float = Field(default=0.35, ge=0)

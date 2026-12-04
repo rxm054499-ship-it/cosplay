@@ -743,7 +743,7 @@ fn run_with_decider(
                 continue;
             }
             if intent.action == "place" {
-                update_band_state(&intent, ts, &mut band_state);
+                update_band_state(&intent, &mut band_state);
             }
             apply_intent(&intent, ts, &mut pending, &mut decision_counts, &mut orders);
         }
@@ -848,28 +848,13 @@ fn sample_at(rows: &[PriceSample], ts_ms: i64) -> Option<f64> {
         .map(|sample| sample.price)
 }
 
-fn update_band_state(
-    intent: &OrderIntent,
-    now_ms: i64,
-    states: &mut HashMap<String, BandRuntimeState>,
-) {
+fn update_band_state(intent: &OrderIntent, states: &mut HashMap<String, BandRuntimeState>) {
     let Some(state) = states.get_mut(&intent.symbol) else {
         return;
     };
     let reason = intent.reason.as_str();
     if reason.starts_with("band_soft_reduce") {
         state.soft_reduce_done = true;
-    }
-    if reason.starts_with("band_hedge") {
-        state.lock_used = true;
-        state.lock_started_ms = now_ms;
-        state.unlock_stage = 0;
-    }
-    if reason.starts_with("band_unlock_1") {
-        state.unlock_stage = state.unlock_stage.max(1);
-    }
-    if reason.starts_with("band_unlock_2") {
-        state.unlock_stage = 2;
     }
 }
 

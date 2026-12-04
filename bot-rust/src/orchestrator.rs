@@ -168,17 +168,11 @@ fn calc_symbol(
     };
 
     let (long_pos, short_pos) = position_views(snapshot, &sym.symbol, sym.leverage);
-    let (primary, hedge) = match (long_pos, short_pos) {
-        (Some(l), Some(h)) => {
-            if l.margin >= h.margin {
-                (Some(l), Some(h))
-            } else {
-                (Some(h), Some(l))
-            }
-        }
-        (Some(l), None) => (Some(l), None),
-        (None, Some(h)) => (Some(h), None),
-        (None, None) => (None, None),
+    let primary = match (long_pos, short_pos) {
+        (Some(l), Some(h)) => Some(if l.margin >= h.margin { l } else { h }),
+        (Some(l), None) => Some(l),
+        (None, Some(h)) => Some(h),
+        (None, None) => None,
     };
 
     let state = snapshot
@@ -209,21 +203,37 @@ fn calc_symbol(
             out,
         );
         reject_reason = "band_vol_spike".into();
+        // 撤掉逆势后补一张顺势回撤限价：价格必须在现价外侧，
+        // 不允许追价（emit_ladder 会拒绝已穿越现价的档位）。
+        if let Some(side) = primary_dir {
+            if let Some(dec) = policy.evaluate_side(side, &f, &s, &ctx, p) {
+                emit_ladder(
+                    snapshot,
+                    &sym.symbol,
+                    inst,
+                    mark,
+                    sym.leverage,
+                    &dec,
+                    p,
+                    micro_view.as_ref(),
+                    out,
+                    &mut risk_ctx,
+                    &mut reject_reason,
+                );
+            }
+        }
     }
 
     let mut lifecycle_active = false;
 
     if let Some(primary_pos) = &primary {
         let input = management::ManagementInput {
-            pos_mode: snapshot.pos_mode.as_deref(),
             primary: primary_pos,
-            hedge: hedge.as_ref(),
             state: &state,
             features: &f,
             structure: &s,
             params: p,
             mark,
-            now_ms: snapshot.timestamp_ms,
             leverage: sym.leverage,
         };
         for action in management::manage(&input, regime != Regime::Range) {
@@ -244,44 +254,6 @@ fn calc_symbol(
                         sym.leverage,
                         out,
                     );
-                }
-                ManagementAction::OpenHedge {
-                    fraction,
-                    offset_atr,
-                    slice,
-                } => {
-                    lifecycle_active = true;
-                    emit_hedge(
-                        snapshot,
-                        &sym.symbol,
-                        inst,
-                        &f,
-                        mark,
-                        primary_pos,
-                        fraction,
-                        offset_atr,
-                        slice,
-                        sym.leverage,
-                        out,
-                        &mut risk_ctx,
-                        &mut reject_reason,
-                    );
-                }
-                ManagementAction::CloseHedge { fraction, reason, .. } => {
-                    lifecycle_active = true;
-                    if let Some(h) = &hedge {
-                        emit_limit_reduce(
-                            snapshot,
-                            &sym.symbol,
-                            inst,
-                            h.side,
-                            h.size * fraction,
-                            mark,
-                            &reason,
-                            sym.leverage,
-                            out,
-                        );
-                    }
                 }
             }
         }
@@ -462,83 +434,6 @@ fn emit_limit_reduce(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_hedge(
-    snapshot: &StateSnapshot,
-    symbol: &str,
-    inst: &crate::types::InstrumentSpec,
-    f: &crate::features::FeatureSet,
-    mark: f64,
-    primary: &PositionView,
-    fraction: f64,
-    offset_atr: f64,
-    slice: usize,
-    leverage: f64,
-    out: &mut Vec<OrderIntent>,
-    risk_ctx: &mut RiskContext,
-    reject_reason: &mut String,
-) {
-    if fraction <= 0.0 {
-        return;
-    }
-    let hedge_side = match primary.side {
-        Side::Long => Side::Short,
-        Side::Short => Side::Long,
-    };
-    let raw_size = primary.size * fraction;
-    let base_lot = inst.lot_sz * inst.ct_val;
-    let base_min = inst.min_sz * inst.ct_val;
-    let size = if base_lot > 0.0 {
-        (raw_size / base_lot).floor() * base_lot
-    } else {
-        raw_size
-    };
-    if !size.is_finite() || size <= 0.0 || size + 1e-12 < base_min {
-        *reject_reason = "band_hedge_min_size".into();
-        return;
-    }
-
-    let offset = (offset_atr * f.atr).max(inst.tick_sz);
-    let raw_price = match hedge_side {
-        Side::Short => mark + offset,
-        Side::Long => mark - offset,
-    };
-    let Some(price) = align_price(raw_price, inst.tick_sz, hedge_side) else {
-        *reject_reason = "band_hedge_price".into();
-        return;
-    };
-    if !price_is_passive(price, mark, inst.tick_sz, hedge_side) {
-        *reject_reason = "band_hedge_price".into();
-        return;
-    }
-    if has_open_order(snapshot, symbol, hedge_side, price, inst.tick_sz) {
-        return;
-    }
-
-    let notional = size * price;
-    let margin = notional / leverage;
-    if !margin.is_finite()
-        || margin > risk_ctx.remaining_symbol_margin_usdt
-        || margin > risk_ctx.remaining_gross_margin_usdt
-        || margin > risk_ctx.remaining_available_usdt
-    {
-        *reject_reason = "risk_symbol_margin".into();
-        return;
-    }
-    risk::commit_level(notional, margin, risk_ctx);
-    out.push(OrderIntent {
-        symbol: symbol.to_string(),
-        side: hedge_side,
-        action: "place".into(),
-        order_type: "limit".into(),
-        price,
-        size,
-        reduce_only: false,
-        reason: format!("band_hedge_{}", slice),
-        leverage,
-    });
-}
-
-#[allow(clippy::too_many_arguments)]
 fn emit_ladder(
     snapshot: &StateSnapshot,
     symbol: &str,
@@ -659,45 +554,6 @@ fn emit_exits(
     let per = round_lot(pos.size / n as f64, lot);
     let floor = pos.entry * p.tp_min_profit_bps.max(0.0) / 10000.0;
     let step = p.tp_step_atr.max(0.0) * f.atr;
-
-    // 碎仓：名义价值低于阈值且价格已覆盖成本+费用时，一次性挂单平掉，
-    // 避免高杠杆下被交易所强平。
-    let dust_notional = p.tp_dust_notional_usdt.max(0.0);
-    if dust_notional > 0.0 && pos.size * mark <= dust_notional {
-        let raw = match pos.side {
-            Side::Long => (pos.entry + floor).max(mark + tick * 1.5),
-            Side::Short => (pos.entry - floor).min(mark - tick * 1.5),
-        };
-        if let Some(price) = align_price(raw, tick, pos.side) {
-            let profitable = match pos.side {
-                Side::Long => price >= pos.entry + floor,
-                Side::Short => price <= pos.entry - floor,
-            };
-            let passive = match pos.side {
-                Side::Long => price > mark,
-                Side::Short => price < mark,
-            };
-            let size = round_lot(pos.size, lot);
-            if profitable
-                && passive
-                && size + 1e-12 >= min_size
-                && !has_reduce_order(snapshot, &sym.symbol, pos.side, price, tick)
-            {
-                out.push(OrderIntent {
-                    symbol: sym.symbol.clone(),
-                    side: pos.side,
-                    action: "place".into(),
-                    order_type: "limit".into(),
-                    price,
-                    size,
-                    reduce_only: true,
-                    reason: "band_tp_dust".into(),
-                    leverage: sym.leverage,
-                });
-            }
-        }
-        return;
-    }
 
     // 目标梯度：价格在现价之外才挂（限价单必须是被动一侧）。
     // 已被价格越过的档位只补最近的一档：把最远档的份额挪到现价外 1 tick 继续止盈，
@@ -885,9 +741,8 @@ fn cancel_entry_orders(
     out: &mut Vec<OrderIntent>,
 ) {
     for o in &snapshot.open_orders {
-        let is_entry = o.reason.starts_with("band_entry")
-            || o.reason.starts_with("band_rung")
-            || o.reason.starts_with("band_trend_add");
+        let is_entry =
+            o.reason.starts_with("band_entry") || o.reason.starts_with("band_trend_add");
         if o.symbol == symbol && !o.reduce_only && is_entry {
             out.push(OrderIntent {
                 symbol: symbol.to_string(),
@@ -1534,71 +1389,6 @@ mod tests {
         assert!(second
             .iter()
             .any(|i| i.action == "place" && i.reason.starts_with("band_tp")));
-    }
-
-    #[test]
-    fn emit_hedge_places_passive_limit_order() {
-        let s = snapshot(true);
-        let inst = s.instruments.get("BTC-USDT-SWAP").unwrap();
-        let f = crate::features::FeatureSet {
-            close: 97.5,
-            ema_fast: 99.0,
-            ema_slow: 100.0,
-            slope_ema: -0.8,
-            macd_dif: -0.6,
-            macd_dea: -0.3,
-            macd_hist: -0.3,
-            macd_hist_slope: -0.4,
-            kdj_k: 70.0,
-            kdj_d: 75.0,
-            kdj_j: 60.0,
-            kdj_cross: -1,
-            atr: 1.0,
-            atr_rank: 0.8,
-            range_1m_pct: 0.0,
-            vol_ratio: 1.0,
-            vwap: 100.0,
-            obv_slope: -0.2,
-            sigma_upper_shadow: 0.2,
-            sigma_lower_shadow: 0.2,
-            sigma_body: 0.1,
-        };
-        let primary = PositionView {
-            side: Side::Long,
-            size: 0.5,
-            entry: 100.0,
-            margin: 5.0,
-            opened_ms: 0,
-        };
-        let mut risk_ctx = RiskContext {
-            leverage: 10.0,
-            remaining_symbol_margin_usdt: 30.0,
-            remaining_gross_margin_usdt: 50.0,
-            remaining_available_usdt: 1000.0,
-            max_level_notional_usdt: 10.0,
-        };
-        let mut out = Vec::new();
-        let mut reject = String::new();
-        emit_hedge(
-            &s,
-            "BTC-USDT-SWAP",
-            inst,
-            &f,
-            97.5,
-            &primary,
-            0.5,
-            0.0,
-            1,
-            10.0,
-            &mut out,
-            &mut risk_ctx,
-            &mut reject,
-        );
-        let hedge = out.iter().find(|o| o.reason == "band_hedge_1").expect("hedge");
-        assert_eq!(hedge.side, Side::Short);
-        assert_eq!(hedge.order_type, "limit");
-        assert!(hedge.price > 97.5);
-        assert!(hedge.size > 0.0);
     }
 
     #[test]

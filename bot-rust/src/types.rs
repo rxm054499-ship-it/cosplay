@@ -206,6 +206,8 @@ pub struct ResistanceBandParams {
     pub k_sigma: f64,
     pub band_min_bps: f64,
     pub band_max_bps: f64,
+    /// 带中枢向现价靠拢的比例（0=纯 EMA 中值，1=完全跟随现价），用于降低趋势滞后。
+    pub band_center_follow: f64,
     pub band_containment_min: f64,
     pub touch_min: usize,
     pub skew_norm: f64,
@@ -219,6 +221,10 @@ pub struct ResistanceBandParams {
     pub ext_buffer_atr: f64,
     pub ext_min_dist_w: f64,
     pub ext_max_dist_w: f64,
+    /// 极值轨与现价的最小间距（ATR 倍数）：防止顺势侧轨道贴进噪声。
+    pub ext_min_gap_atr: f64,
+    /// 趋势不对称强度（按 ER 缩放）：顺势侧收紧、逆势侧放宽。
+    pub ext_trend_asym: f64,
     /// 影线/实体标准差的统计窗口（15m 根）。
     pub shadow_sigma_n: usize,
     /// 影线/实体标准差的指数加权半衰期（15m 根）：越新的 K 线权重越高。
@@ -267,8 +273,6 @@ pub struct ResistanceBandParams {
     pub tp_requote_ms: i64,
     /// 触发重挂的价格偏离阈值（bps）。
     pub tp_requote_bps: f64,
-    /// 碎仓阈值（USDT 名义）：低于该值时一次性挂单平掉；<=0 关闭。
-    pub tp_dust_notional_usdt: f64,
 
     // entry
     pub entry_ext_depth_atr: f64,
@@ -384,6 +388,7 @@ pub mod tests_support {
             k_sigma: 1.0,
             band_min_bps: 1.0,
             band_max_bps: 10000.0,
+            band_center_follow: 0.0,
             band_containment_min: 0.5,
             touch_min: 1,
             skew_norm: 1.0,
@@ -396,6 +401,8 @@ pub mod tests_support {
             ext_buffer_atr: 0.05,
             ext_min_dist_w: 0.1,
             ext_max_dist_w: 10.0,
+            ext_min_gap_atr: 0.1,
+            ext_trend_asym: 0.0,
             shadow_sigma_n: 32,
             shadow_sigma_halflife: 16,
             shadow_sigma_mult: 1.0,
@@ -417,7 +424,6 @@ pub mod tests_support {
             tp_step_atr: 0.5,
             tp_requote_ms: 30_000,
             tp_requote_bps: 5.0,
-            tp_dust_notional_usdt: 10.0,
             entry_ext_depth_atr: 0.35,
             entry_ext_inside_atr: 0.15,
             entry_center_z: 1.0,

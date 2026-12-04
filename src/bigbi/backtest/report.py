@@ -17,7 +17,7 @@ from bigbi.data.candles import ts_to_str
 REASON_CN: dict[str, str] = {
     "band_no_signal": "无入场信号",
     "band_no_data": "K线数据不足",
-    "band_vol_spike": "波动骤增（ATR分位>95%）",
+    "band_vol_spike": "单根1m振幅超过阈值（只撤逆势侧）",
     "band_low_containment": "带内收盘占比不足",
     "band_trend_too_strong": "趋势过强（逆势禁入）",
     "band_bad_width_bps": "带宽超出bps范围",
@@ -38,25 +38,47 @@ REASON_CN: dict[str, str] = {
     "band_hedge_stop": "对冲止损",
     "band_unlock_1": "解锁第一档",
     "band_unlock_2": "解锁剩余",
+    "band_orders_resting": "档位已挂满，静默等待",
+    "band_max_rungs": "档位数量已达上限",
+    "band_price_cross_mark": "价格穿越标记价，暂不挂单",
+    "band_hedge_min_size": "锁仓量低于最小下单量",
+    "band_tp_requote": "止盈单重挂",
+    "band_tp_dust": "碎仓一次性止盈",
+    "band_tp_full": "止盈全平（旧版）",
+    "hard_stop_loss": "强制平仓（保证金不足）",
+    "band_flip_close": "结构翻转平仓",
+    "band_lock_timeout": "锁仓超时",
 }
 
 REASON_PREFIX_CN: list[tuple[str, str]] = [
+    ("band_entry_long_secondary_l", "多头补仓档位"),
+    ("band_entry_short_secondary_l", "空头补仓档位"),
+    ("band_entry_long_l", "多头入场档位"),
+    ("band_entry_short_l", "空头入场档位"),
+    ("band_trend_add_long_l", "趋势追多档位"),
+    ("band_trend_add_short_l", "趋势追空档位"),
+    ("band_tp_l", "止盈档位"),
     ("band_rung_", "加仓档位"),
     ("band_hedge", "锁仓对冲"),
     ("band_unlock_", "解锁"),
 ]
 
 
-def reason_label(code: str) -> str:
+def reason_label(code: str, with_code: bool = True) -> str:
     code = str(code or "")
     if not code:
         return ""
+    label = ""
     if code in REASON_CN:
-        return f"{REASON_CN[code]}（{code}）"
-    for prefix, cn in REASON_PREFIX_CN:
-        if code.startswith(prefix):
-            return f"{cn}（{code}）"
-    return code
+        label = REASON_CN[code]
+    else:
+        for prefix, cn in REASON_PREFIX_CN:
+            if code.startswith(prefix):
+                label = cn
+                break
+    if not label:
+        return code
+    return f"{label}（{code}）" if with_code else label
 
 
 def _side_cn(side: str) -> str:
@@ -534,16 +556,22 @@ def _reason_rows(fills: list[dict]) -> list[dict]:
     return sorted(rows.values(), key=lambda r: (-abs(r["pnl"]), r["code"]))
 
 
+DECISION_HIDDEN_PREFIXES = ("band_rung_", "band_unlock_", "band_hedge")
+
+
 def _decision_rows(counts: dict[str, int]) -> list[dict]:
-    totals: dict[str, int] = {}
+    totals: dict[tuple[str, str], int] = {}
     for key, value in (counts or {}).items():
         parts = key.split("|", 2)
+        side = parts[1] if len(parts) >= 2 else "-"
         code = parts[2] if len(parts) == 3 else key
-        totals[code] = totals.get(code, 0) + int(value)
+        if code.startswith(DECISION_HIDDEN_PREFIXES):
+            continue
+        totals[(side, code)] = totals.get((side, code), 0) + int(value)
     total = max(1, sum(totals.values()))
     return [
-        {"code": code, "count": n, "pct": n / total * 100.0}
-        for code, n in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+        {"side": side, "code": code, "count": n, "pct": n / total * 100.0}
+        for (side, code), n in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
 
 
@@ -553,30 +581,6 @@ def _table(headers: list[str], rows: list[list[str]], cls: str = "") -> str:
         "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows
     )
     return f"<table class='{cls}'><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
-
-
-def _fills_table(fills: list[dict]) -> str:
-    rows = []
-    for fill in fills:
-        rows.append(
-            [
-                _esc(ts_to_str(int(fill["ts_ms"]))),
-                _esc(fill["symbol"]),
-                _esc(_side_cn(fill["side"])),
-                _esc(_action(fill)),
-                _num(float(fill["price"]), 4),
-                _num(float(fill["size"]), 4),
-                _num(float(fill["price"]) * float(fill["size"]), 2),
-                _num(float(fill.get("fee", 0.0)), 4),
-                _num(float(fill.get("pnl", 0.0)), 2),
-                _esc(reason_label(fill.get("reason", ""))),
-            ]
-        )
-    return _table(
-        ["时间", "币种", "方向", "动作", "价格", "数量", "名义", "手续费", "毛盈亏", "原因"],
-        rows,
-        "wide",
-    )
 
 
 def _open_orders_table(orders: list[dict]) -> str:
@@ -625,9 +629,11 @@ def _decision_table(counts: dict[str, int]) -> str:
     rows = []
     for row in _decision_rows(counts):
         bar = f"<div class='bar' style='width:{max(0.5, row['pct']):.1f}%'></div>"
+        side = {"long": "多", "short": "空"}.get(row["side"], "—")
         rows.append(
             [
-                _esc(reason_label(row["code"])),
+                _esc(side),
+                _esc(reason_label(row["code"], with_code=False)),
                 str(row["count"]),
                 f"{row['pct']:.1f}%",
                 bar,
@@ -635,7 +641,7 @@ def _decision_table(counts: dict[str, int]) -> str:
         )
     if not rows:
         return "<p class='muted'>本次回测没有决策计数。</p>"
-    return _table(["原因码", "次数", "占比", ""], rows, "wide")
+    return _table(["方向", "原因（中文说明）", "次数", "占比", ""], rows, "wide")
 
 
 # ---------------------------------------------------------------------------
@@ -780,7 +786,7 @@ document.querySelectorAll('.layer-controls input[data-layer]').forEach(function 
 
 <h2>决策原因分析</h2>
 <section class="card">
-  <p class="muted">统计每个 tick 每个方向的原因码，用于判断哪些闸门/预算/方向锁在拦截委托。</p>
+  <p class="muted">统计每个 tick、每个方向触发的原因码（按方向聚合）；用于判断哪些闸门/预算/方向锁在拦截委托。</p>
   {_decision_table(out.get('decision_counts') or {})}
 </section>
 
@@ -789,11 +795,6 @@ document.querySelectorAll('.layer-controls input[data-layer]').forEach(function 
 
 <h2>平仓原因盈亏</h2>
 <section class="card">{_reason_pnl_table(fills)}</section>
-
-<h2>委托/成交明细</h2>
-<section class="card">
-  {_fills_table(fills)}
-</section>
 
 <h2>期末挂单</h2>
 <section class="card">{_open_orders_table(out.get('open_orders') or [])}</section>

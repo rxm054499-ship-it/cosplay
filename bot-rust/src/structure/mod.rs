@@ -81,8 +81,10 @@ pub fn build(
     }
 
     let recent = &candles[candles.len() - p.vwap_n..];
-    // 阻力带中枢 = EMA 快慢均线中值；上下轨围绕它对展开。
-    let center = (f.ema_fast + f.ema_slow) / 2.0;
+    // 阻力带中枢 = EMA 快慢均线中值，再按比例向现价靠拢以降低趋势滞后。
+    let center_ema = (f.ema_fast + f.ema_slow) / 2.0;
+    let follow = p.band_center_follow.clamp(0.0, 1.0);
+    let center = center_ema + follow * (f.close - center_ema);
     let closes: Vec<f64> = recent.iter().map(|c| c.close).collect();
     let mean = closes.iter().sum::<f64>() / closes.len() as f64;
     let variance = closes.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>()
@@ -118,25 +120,63 @@ pub fn build(
         out.invalid_reason = Some("band_no_extreme".into());
         return out;
     }
-    let ext_slice = &candles[candles.len() - ext_n..];
+    let start = candles.len() - ext_n;
+    let ext_slice = &candles[start..];
     let lows: Vec<f64> = ext_slice.iter().map(|c| c.low).collect();
     let highs: Vec<f64> = ext_slice.iter().map(|c| c.high).collect();
-    let extreme_lo_raw = weighted_quantile(
-        &lows,
-        p.extreme_quantile.clamp(0.0, 1.0),
-        p.extreme_decay_halflife,
-    );
-    let extreme_hi_raw = weighted_quantile(
-        &highs,
-        1.0 - p.extreme_quantile.clamp(0.0, 1.0),
-        p.extreme_decay_halflife,
-    );
-    let extreme_lo = extreme_lo_raw - p.ext_buffer_atr * f.atr;
-    let extreme_hi = extreme_hi_raw + p.ext_buffer_atr * f.atr;
+    // 去趋势重锚：先把窗口内每根高低点换算到「当前中枢」坐标系
+    // （减去当时的 EMA 快慢中值，再加回当前中枢），再取加权分位。
+    // 趋势中逆势侧轨道因此随趋势上移/下移，不再被旧极值锚死。
+    let basis = ema_mid_series(candles, p);
+    let adjust = |values: &[f64]| -> Vec<f64> {
+        match &basis {
+            Some(series) => values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v - series[start + i] + center)
+                .collect(),
+            None => values.to_vec(),
+        }
+    };
+    let adjusted_lows = adjust(&lows);
+    let adjusted_highs = adjust(&highs);
+    let q = p.extreme_quantile.clamp(0.0, 1.0);
+    let extreme_lo_raw = weighted_quantile(&adjusted_lows, q, p.extreme_decay_halflife);
+    let extreme_hi_raw = weighted_quantile(&adjusted_highs, 1.0 - q, p.extreme_decay_halflife);
+    // 趋势效率比（ER）：净位移 / 路径长度，识别“梯度涨跌”。
+    // 只取最近 trend_er_n 根，避免把很久以前的趋势算进来。
+    let er_n = p.trend_er_n.max(2).min(candles.len());
+    let trend_er = efficiency_ratio(&candles[candles.len() - er_n..]);
+    // 趋势不对称：上涨时下轨贴近、上轨外扩，下跌镜像。
+    // 极值轨允许进入主带，但绝不越过中枢：lo ≤ center ≤ hi。
+    let min_gap = p.ext_min_gap_atr.max(0.0) * f.atr;
+    let dir = if f.slope_ema > 0.0 {
+        1.0
+    } else if f.slope_ema < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+    let trend_asym = dir * trend_er.clamp(0.0, 1.0) * p.ext_trend_asym.max(0.0);
+    let delta = trend_asym * f.atr;
+    // 顺势侧最多贴近到 gap_near；逆势侧至少外扩到 gap_far。
+    let gap_near = (min_gap - delta.abs()).max(0.1 * f.atr);
+    let gap_far = min_gap + delta.abs();
+    let extreme_lo = if delta >= 0.0 {
+        extreme_lo_raw.max(f.close - gap_near).min(center)
+    } else {
+        extreme_lo_raw.min(f.close - gap_far)
+    };
+    let extreme_hi = if delta <= 0.0 {
+        extreme_hi_raw.min(f.close + gap_near).max(center)
+    } else {
+        extreme_hi_raw.max(f.close + gap_far)
+    };
 
     let tol = 0.05 * (extreme_hi_raw - extreme_lo_raw).abs().max(f.atr);
-    let confirmed_lo = has_confirmed_low(ext_slice, extreme_lo_raw, tol, p.extreme_confirm_bars);
-    let confirmed_hi = has_confirmed_high(ext_slice, extreme_hi_raw, tol, p.extreme_confirm_bars);
+    let confirmed_lo = has_confirmed_low(&adjusted_lows, extreme_lo_raw, tol, p.extreme_confirm_bars);
+    let confirmed_hi =
+        has_confirmed_high(&adjusted_highs, extreme_hi_raw, tol, p.extreme_confirm_bars);
 
     let d_lo = (center - extreme_lo) / width;
     let d_hi = (extreme_hi - center) / width;
@@ -147,10 +187,6 @@ pub fn build(
         && d_hi >= p.ext_min_dist_w
         && d_hi <= p.ext_max_dist_w;
 
-    // 趋势效率比（ER）：净位移 / 路径长度，识别“梯度涨跌”。
-    // 只取最近 trend_er_n 根，避免把很久以前的趋势算进来。
-    let er_n = p.trend_er_n.max(2).min(candles.len());
-    let trend_er = efficiency_ratio(&candles[candles.len() - er_n..]);
     let gradient_active = trend_er >= p.grad_er_weak;
     // 摆动区间：Donchian 高低点，用于梯度回撤阶梯（1/8、1/4 …）。
     let swing_hi = highs
@@ -314,31 +350,46 @@ fn efficiency_ratio(bars: &[Candle]) -> f64 {
     ((bars[bars.len() - 1].close - bars[0].close).abs() / path).clamp(0.0, 1.0)
 }
 
-fn has_confirmed_low(bars: &[Candle], target: f64, tol: f64, confirm: usize) -> bool {    if confirm == 0 || bars.len() <= confirm * 2 {
+/// 去趋势基线：窗口内每根 K 线的 EMA 快慢中值，与带中枢同源。
+fn ema_mid_series(candles: &[Candle], p: &ResistanceBandParams) -> Option<Vec<f64>> {
+    let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
+    let fast = crate::features::ema_series(&closes, p.ema_fast)?;
+    let slow = crate::features::ema_series(&closes, p.ema_slow)?;
+    Some(
+        fast.iter()
+            .zip(slow.iter())
+            .map(|(a, b)| (a + b) / 2.0)
+            .collect(),
+    )
+}
+
+fn has_confirmed_low(lows: &[f64], target: f64, tol: f64, confirm: usize) -> bool {
+    if confirm == 0 || lows.len() <= confirm * 2 {
         return false;
     }
-    for i in confirm..bars.len() - confirm {
-        if bars[i].low > target + tol {
+    for i in confirm..lows.len() - confirm {
+        if lows[i] > target + tol {
             continue;
         }
-        let window = &bars[i - confirm..=i + confirm];
-        if window.iter().all(|b| bars[i].low <= b.low) {
+        if lows[i - confirm..=i + confirm].iter().all(|&v| lows[i] <= v) {
             return true;
         }
     }
     false
 }
 
-fn has_confirmed_high(bars: &[Candle], target: f64, tol: f64, confirm: usize) -> bool {
-    if confirm == 0 || bars.len() <= confirm * 2 {
+fn has_confirmed_high(highs: &[f64], target: f64, tol: f64, confirm: usize) -> bool {
+    if confirm == 0 || highs.len() <= confirm * 2 {
         return false;
     }
-    for i in confirm..bars.len() - confirm {
-        if bars[i].high < target - tol {
+    for i in confirm..highs.len() - confirm {
+        if highs[i] < target - tol {
             continue;
         }
-        let window = &bars[i - confirm..=i + confirm];
-        if window.iter().all(|b| bars[i].high >= b.high) {
+        if highs[i - confirm..=i + confirm]
+            .iter()
+            .all(|&v| highs[i] >= v)
+        {
             return true;
         }
     }
@@ -462,5 +513,135 @@ mod tests {
         let s_chop = build(&chop, &f_chop, &p);
         assert!(s_chop.trend_er < 0.2);
         assert!(!s_chop.gradient_active);
+    }
+
+    fn ext_params() -> ResistanceBandParams {
+        let mut p = crate::types::tests_support::params();
+        p.vwap_n = 20;
+        p.extreme_lookback_bars = 20;
+        p.extreme_confirm_bars = 1;
+        p.band_containment_min = 0.0;
+        p.touch_min = 0;
+        p.band_max_bps = 100_000.0;
+        p.trend_max = 100.0;
+        p.ext_min_dist_w = 0.0;
+        p.ext_max_dist_w = 100.0;
+        p
+    }
+
+    fn mk_candle(i: usize, close: f64) -> Candle {
+        Candle {
+            ts_ms: i as i64 * 60_000,
+            open: close,
+            high: close + 0.3,
+            low: close - 0.3,
+            close,
+            volume: 10.0,
+        }
+    }
+
+    #[test]
+    fn extreme_rails_are_detrended_in_uptrend() {
+        // 关掉夹紧，只验证去趋势：旧算法下轨会停在 20 根前的低位（约数十 ATR），
+        // 去趋势后应被抬到现价附近。
+        let mut p = ext_params();
+        p.ext_min_gap_atr = 0.0;
+        let up: Vec<Candle> = (0..40).map(|i| mk_candle(i, 100.0 + i as f64 * 0.5)).collect();
+        let f = crate::features::compute(&up, &p).expect("features");
+        let s = build(&up, &f, &p);
+        let gap_lo = (f.close - s.extreme_lo) / f.atr;
+        let gap_hi = (s.extreme_hi - f.close) / f.atr;
+        assert!(gap_lo.is_finite() && gap_hi.is_finite());
+        assert!(gap_lo < 5.0, "下轨仍滞后: {gap_lo:.2} ATR");
+        assert!(gap_hi > 0.0, "上轨应在现价上方: {gap_hi:.2} ATR");
+
+        // 下跌镜像：上轨不应被旧高点锚死。
+        let down: Vec<Candle> = (0..40)
+            .map(|i| mk_candle(i, 120.0 - i as f64 * 0.5))
+            .collect();
+        let f_dn = crate::features::compute(&down, &p).expect("features");
+        let s_dn = build(&down, &f_dn, &p);
+        let gap_hi_dn = (s_dn.extreme_hi - f_dn.close) / f_dn.atr;
+        assert!(gap_hi_dn < 5.0, "上轨仍滞后: {gap_hi_dn:.2} ATR");
+    }
+
+    #[test]
+    fn band_center_follows_price_in_trend() {
+        let mut p = ext_params();
+        let up: Vec<Candle> = (0..40).map(|i| mk_candle(i, 100.0 + i as f64 * 0.5)).collect();
+        let f = crate::features::compute(&up, &p).expect("features");
+
+        p.band_center_follow = 0.0;
+        let s0 = build(&up, &f, &p);
+        p.band_center_follow = 0.6;
+        let s1 = build(&up, &f, &p);
+
+        let lag0 = f.close - s0.center;
+        let lag1 = f.close - s1.center;
+        assert!(lag0 > 0.0);
+        assert!(lag1 < lag0 * 0.5, "带中枢未跟随现价: {lag0:.3} -> {lag1:.3}");
+        // 上下轨仍关于新中枢对称。
+        assert!(((s1.hi - s1.center) - (s1.center - s1.lo)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn extreme_rails_never_cross_center() {
+        // 极值轨允许进入主带，但必须在正确一侧：lo ≤ center ≤ hi，
+        // 且不能挂到现价的反向（买在现价上方 / 卖在现价下方）。
+        let mut p = ext_params();
+        p.ext_min_gap_atr = 1.2;
+        p.ext_trend_asym = 1.5;
+
+        let chop: Vec<Candle> = (0..40)
+            .map(|i| mk_candle(i, if i % 2 == 0 { 100.0 } else { 100.5 }))
+            .collect();
+        let up: Vec<Candle> = (0..40).map(|i| mk_candle(i, 100.0 + i as f64 * 0.5)).collect();
+        let down: Vec<Candle> = (0..40)
+            .map(|i| mk_candle(i, 120.0 - i as f64 * 0.5))
+            .collect();
+        for candles in [chop, up, down] {
+            let f = crate::features::compute(&candles, &p).expect("features");
+            let s = build(&candles, &f, &p);
+            assert!(s.extreme_lo <= s.center + 1e-9, "下轨越过中枢");
+            assert!(s.extreme_hi >= s.center - 1e-9, "上轨越过中枢");
+            assert!(s.extreme_lo < f.close, "下轨挂到现价上方");
+            assert!(s.extreme_hi > f.close, "上轨挂到现价下方");
+        }
+    }
+
+    #[test]
+    fn extreme_rails_are_asymmetric_in_trend() {
+        let build_with = |asym: f64, candles: &[Candle]| -> (f64, f64) {
+            let mut pp = ext_params();
+            pp.ext_min_dist_w = 0.55;
+            pp.ext_max_dist_w = 1.45;
+            pp.ext_min_gap_atr = 0.3;
+            pp.ext_trend_asym = asym;
+            let ff = crate::features::compute(candles, &pp).expect("features");
+            let ss = build(candles, &ff, &pp);
+            (ff.close - ss.extreme_lo, ss.extreme_hi - ff.close)
+        };
+
+        // 强势上涨：下轨更贴合现价，上轨更远。
+        let up: Vec<Candle> = (0..40).map(|i| mk_candle(i, 100.0 + i as f64 * 0.5)).collect();
+        let (lo_sym, hi_sym) = build_with(0.0, &up);
+        let (lo_asym, hi_asym) = build_with(1.0, &up);
+        assert!(lo_asym <= lo_sym + 1e-9, "下轨未贴合: {lo_sym} -> {lo_asym}");
+        assert!(hi_asym >= hi_sym - 1e-9, "上轨未外扩: {hi_sym} -> {hi_asym}");
+
+        // 强势下跌镜像：上轨更贴合现价，下轨更远。
+        let down: Vec<Candle> = (0..40)
+            .map(|i| mk_candle(i, 120.0 - i as f64 * 0.5))
+            .collect();
+        let (lo_sym_dn, hi_sym_dn) = build_with(0.0, &down);
+        let (lo_asym_dn, hi_asym_dn) = build_with(1.0, &down);
+        assert!(
+            lo_asym_dn >= lo_sym_dn - 1e-9,
+            "下跌时下轨未外扩: {lo_sym_dn} -> {lo_asym_dn}"
+        );
+        assert!(
+            hi_asym_dn <= hi_sym_dn + 1e-9,
+            "下跌时上轨未贴合: {hi_sym_dn} -> {hi_asym_dn}"
+        );
     }
 }

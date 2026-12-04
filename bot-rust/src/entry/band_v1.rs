@@ -163,64 +163,8 @@ impl EntryPolicy for BandV1Policy {
                 });
             }
         }
-        match side {
-            Side::Long => {
-                if !s.extreme_lo_valid
-                    || (f.ema_fast < f.ema_slow && f.slope_ema < -0.5)
-                    || (f.macd_hist < 0.0 && f.macd_hist.abs() > 0.5 * f.atr)
-                {
-                    return None;
-                }
-            }
-            Side::Short => {
-                if !s.extreme_hi_valid
-                    || (f.ema_fast > f.ema_slow && f.slope_ema > 0.5)
-                    || (f.macd_hist > 0.0 && f.macd_hist.abs() > 0.5 * f.atr)
-                {
-                    return None;
-                }
-            }
-        }
-
-        let gap = (rung_index - 1) as f64 * p.rung_gap_atr * f.atr;
-        let (anchor, zone_lo, zone_hi) = match side {
-            Side::Long => {
-                let anchor = s.extreme_lo - gap;
-                let half = p.rung_zone_half_atr * f.atr;
-                (anchor, anchor - half, anchor + half)
-            }
-            Side::Short => {
-                let anchor = s.extreme_hi + gap;
-                let half = p.rung_zone_half_atr * f.atr;
-                (anchor, anchor - half, anchor + half)
-            }
-        };
-        if !(zone_lo < zone_hi) || anchor <= 0.0 {
-            return None;
-        }
-        let score = score_for(side, f, s, ctx.mark, anchor);
-        if score < p.min_entry_score - 0.05 {
-            return None;
-        }
-
-        Some(EntryDecision {
-            side,
-            anchor,
-            sigma: p.rung_sigma_frac * s.width,
-            zone_lo,
-            zone_hi,
-            score,
-            budget_margin_usdt: ctx.budget_margin_usdt,
-            is_secondary: false,
-            reason: format!(
-                "band_rung_{}_{}",
-                rung_index,
-                match side {
-                    Side::Long => "long",
-                    Side::Short => "short",
-                }
-            ),
-        })
+        // 非梯度模式不再追加 band_rung_* 档位：持仓后只允许梯度回撤加仓。
+        None
     }
 }
 
@@ -713,10 +657,9 @@ mod tests {
     }
 
     #[test]
-    fn add_rung_anchors_below_extreme() {
+    fn add_without_gradient_is_rejected() {
         let f = features();
         let s = structure();
-        let p = params();
         let ctx = EntryContext {
             mark: 97.4,
             leverage: 10.0,
@@ -726,27 +669,10 @@ mod tests {
             regime: Regime::Range,
             breakout_quality: None,
         };
-        let d = BandV1Policy
-            .evaluate_add(Side::Long, 2, &f, &s, &ctx, &p)
-            .expect("add decision");
-        assert!(d.anchor < s.extreme_lo);
-        assert!(d.zone_lo < d.zone_hi);
-        assert_eq!(d.reason, "band_rung_2_long");
-    }
-
-    #[test]
-    fn add_rung_rejects_counter_trend_side() {
-        let f = features(); // 多头结构
-        let s = structure();
-        let ctx = EntryContext {
-            mark: 102.2,
-            leverage: 10.0,
-            budget_margin_usdt: 5.0,
-            fee_bps: 4.0,
-            micro: None,
-            regime: Regime::Range,
-            breakout_quality: None,
-        };
+        // 非梯度模式不再产生 band_rung_* 加仓档。
+        assert!(BandV1Policy
+            .evaluate_add(Side::Long, 2, &f, &s, &ctx, &params())
+            .is_none());
         assert!(BandV1Policy
             .evaluate_add(Side::Short, 2, &f, &s, &ctx, &params())
             .is_none());

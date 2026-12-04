@@ -29,6 +29,10 @@ def _out() -> dict:
         "decision_counts": {
             "BTC-USDT-SWAP|long|first_entry": 2,
             "BTC-USDT-SWAP|short|direction_locked": 3,
+            "BTC-USDT-SWAP|short|band_tp_l1": 4,
+            "BTC-USDT-SWAP|short|band_rung_2_short_l0": 6,
+            "BTC-USDT-SWAP|long|band_unlock_1": 2,
+            "BTC-USDT-SWAP|short|band_hedge_1": 1,
         },
         "fills": [
             {
@@ -77,9 +81,15 @@ def test_render_html_contains_curve_orders_and_reasons():
     assert "<svg" in html
     assert "权益曲线" in html
     assert "BTC-USDT-SWAP" in html
-    assert "委托/成交明细" in html
-    assert "direction_locked" in html     # 原因码原样显示
-    assert "平仓 take_profit" in html     # 平仓动作 + 原始原因码
+    assert "委托/成交明细" not in html    # 详细列表已移除
+    assert "direction_locked" in html     # 未收录的原因码原样显示
+    assert "止盈档位" in html              # 原因码显示中文说明
+    assert "band_tp_l1" not in html        # 决策表不再显示原始代码
+    assert "加仓档位" not in html          # rung 家族已隐藏
+    assert "解锁第一档" not in html        # unlock 家族已隐藏
+    assert "锁仓对冲" not in html          # hedge 家族已隐藏
+    assert "原因（中文说明）" in html
+    assert "平仓 take_profit" in html     # 图上成交点仍有悬停说明
     assert "开仓 first_entry" in html
     assert "决策原因分析" in html
 

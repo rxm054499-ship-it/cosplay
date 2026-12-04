@@ -190,7 +190,7 @@ fn weighted_std(values: &[f64], halflife: usize) -> f64 {
     var.sqrt()
 }
 
-fn ema_series(values: &[f64], period: usize) -> Option<Vec<f64>> {
+pub(crate) fn ema_series(values: &[f64], period: usize) -> Option<Vec<f64>> {
     if values.is_empty() || period == 0 || values.len() < period {
         return None;
     }
@@ -358,6 +358,7 @@ mod tests {
             k_sigma: 1.0,
             band_min_bps: 1.0,
             band_max_bps: 10000.0,
+            band_center_follow: 0.0,
             band_containment_min: 0.5,
             touch_min: 1,
             skew_norm: 1.0,
@@ -370,6 +371,8 @@ mod tests {
             ext_buffer_atr: 0.05,
             ext_min_dist_w: 0.1,
             ext_max_dist_w: 10.0,
+            ext_min_gap_atr: 0.1,
+            ext_trend_asym: 0.0,
             shadow_sigma_n: 32,
             shadow_sigma_halflife: 16,
             shadow_sigma_mult: 1.0,
@@ -391,7 +394,6 @@ mod tests {
             tp_step_atr: 0.5,
             tp_requote_ms: 30_000,
             tp_requote_bps: 5.0,
-            tp_dust_notional_usdt: 10.0,
             entry_ext_depth_atr: 0.35,
             entry_ext_inside_atr: 0.15,
             entry_center_z: 1.0,
