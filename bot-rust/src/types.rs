@@ -101,12 +101,21 @@ pub struct FillRecord {
 }
 
 /// 阻力带运行态：由 Python journal 持久化，Rust 只读。
-/// 缺失时调用方必须按 fail-closed 构造（lock_used=true / soft_reduce_done=true）。
+/// 缺失时调用方必须按 fail-closed 构造（loss_reduce 阶段置满，不再自动减仓）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BandRuntimeState {
     pub cycle_id: String,
     pub lock_used: bool,
-    pub soft_reduce_done: bool,
+    /// 已执行到第几档亏损减仓（0=未减，3=三档都已触发）；多空分账。
+    #[serde(default)]
+    pub loss_reduce_stage_long: u8,
+    #[serde(default)]
+    pub loss_reduce_stage_short: u8,
+    /// 已执行到第几档盈利止盈（0~3）；多空分账。
+    #[serde(default)]
+    pub profit_take_stage_long: u8,
+    #[serde(default)]
+    pub profit_take_stage_short: u8,
     pub lock_started_ms: i64,
     pub unlock_stage: u8,
 }
@@ -116,7 +125,10 @@ impl BandRuntimeState {
         Self {
             cycle_id: String::new(),
             lock_used: true,
-            soft_reduce_done: true,
+            loss_reduce_stage_long: 3,
+            loss_reduce_stage_short: 3,
+            profit_take_stage_long: 3,
+            profit_take_stage_short: 3,
             lock_started_ms: 0,
             unlock_stage: 0,
         }
@@ -301,8 +313,17 @@ pub struct ResistanceBandParams {
     pub max_spread_bps: f64,
 
     // management / lock
-    pub soft_reduce_roe: f64,
-    pub soft_reduce_frac: f64,
+    /// 亏损分档减仓：三档 ROE 阈值（正数，触发条件为 roe ≤ -阈值）。
+    pub loss_reduce_roe_1: f64,
+    pub loss_reduce_roe_2: f64,
+    pub loss_reduce_roe_3: f64,
+    /// 每档减掉“触发时剩余仓位”的比例。
+    pub loss_reduce_frac: f64,
+    /// 盈利总阀门：ROE ≥ 阈值时全平剩余仓位。
+    pub profit_take_roe: f64,
+    /// 持仓超时：满 `time_stall_minutes` 分钟后，浮盈仍低于建仓以来峰值（未创新高）时整仓平掉。
+    pub time_stall_enabled: bool,
+    pub time_stall_minutes: f64,
     pub lock_trigger_roe: f64,
     pub hedge_ratio: f64,
     pub max_hedge_ratio: f64,
@@ -444,8 +465,13 @@ pub mod tests_support {
             max_gross_margin_usdt: 45.0,
             max_level_notional_usdt: 10.0,
             max_spread_bps: 8.0,
-            soft_reduce_roe: 8.0,
-            soft_reduce_frac: 0.25,
+            loss_reduce_roe_1: 20.0,
+            loss_reduce_roe_2: 40.0,
+            loss_reduce_roe_3: 60.0,
+            loss_reduce_frac: 0.3333,
+            profit_take_roe: 80.0,
+            time_stall_enabled: true,
+            time_stall_minutes: 30.0,
             lock_trigger_roe: 12.0,
             hedge_ratio: 0.5,
             max_hedge_ratio: 0.6,

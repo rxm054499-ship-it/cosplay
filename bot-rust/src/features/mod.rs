@@ -414,8 +414,11 @@ mod tests {
             max_gross_margin_usdt: 45.0,
             max_level_notional_usdt: 10.0,
             max_spread_bps: 8.0,
-            soft_reduce_roe: 8.0,
-            soft_reduce_frac: 0.25,
+            loss_reduce_roe_1: 20.0,
+            loss_reduce_roe_2: 40.0,
+            loss_reduce_roe_3: 60.0,
+            loss_reduce_frac: 0.3333,
+            profit_take_roe: 80.0,
             lock_trigger_roe: 12.0,
             hedge_ratio: 0.5,
             max_hedge_ratio: 0.6,
@@ -447,6 +450,8 @@ mod tests {
             breakout_quality_min_eff: 0.20,
             breakout_quality_max_bar_atr: 3.0,
             breakout_quality_size_frac: 0.5,
+            time_stall_enabled: true,
+            time_stall_minutes: 30.0,
         }
     }
 

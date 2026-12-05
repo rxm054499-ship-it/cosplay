@@ -16,7 +16,10 @@ def test_new_position_after_flat_is_fresh(tmp_path):
     store.sync([], ["BTC-USDT-SWAP"], 1)
     store.sync([pos()], ["BTC-USDT-SWAP"], 2)
     st = store.snapshot()["BTC-USDT-SWAP"]
-    assert st["soft_reduce_done"] is False
+    assert st["loss_reduce_stage_long"] == 0
+    assert st["loss_reduce_stage_short"] == 0
+    assert st["profit_take_stage_long"] == 0
+    assert st["profit_take_stage_short"] == 0
     assert st["lock_used"] is False
 
 
@@ -24,23 +27,30 @@ def test_existing_position_without_state_fails_closed(tmp_path):
     store = BandStateStore(tmp_path)
     store.sync([pos()], ["BTC-USDT-SWAP"], 1)
     st = store.snapshot()["BTC-USDT-SWAP"]
-    assert st["soft_reduce_done"] is True
+    assert st["loss_reduce_stage_long"] == 3
+    assert st["loss_reduce_stage_short"] == 3
+    assert st["profit_take_stage_long"] == 3
+    assert st["profit_take_stage_short"] == 3
     assert st["lock_used"] is True
 
 
-def test_events_mark_soft_reduce_and_lock(tmp_path):
+def test_events_mark_loss_reduce_and_lock(tmp_path):
     store = BandStateStore(tmp_path)
     store.sync([], ["BTC-USDT-SWAP"], 1)
     store.sync([pos(opened_ms=10)], ["BTC-USDT-SWAP"], 2)
     store.apply_events(
         [
-            {"symbol": "BTC-USDT-SWAP", "reason": "band_soft_reduce"},
+            {"symbol": "BTC-USDT-SWAP", "side": "long", "reason": "band_loss_reduce_t2"},
+            {"symbol": "BTC-USDT-SWAP", "side": "short", "reason": "band_profit_take_t1"},
             {"symbol": "BTC-USDT-SWAP", "reason": "band_hedge_1"},
         ],
         now_ms=1234,
     )
     st = store.snapshot()["BTC-USDT-SWAP"]
-    assert st["soft_reduce_done"] is True
+    assert st["loss_reduce_stage_long"] == 2
+    assert st["loss_reduce_stage_short"] == 0
+    assert st["profit_take_stage_short"] == 1
+    assert st["profit_take_stage_long"] == 0
     assert st["lock_used"] is True
     assert st["lock_started_ms"] == 1234
     assert st["unlock_stage"] == 0
@@ -68,4 +78,4 @@ def test_flat_clears_state_and_persists(tmp_path):
     assert "BTC-USDT-SWAP" not in store.snapshot()
     reloaded = BandStateStore(tmp_path)
     reloaded.sync([pos(opened_ms=9)], ["BTC-USDT-SWAP"], 4)
-    assert reloaded.snapshot()["BTC-USDT-SWAP"]["soft_reduce_done"] is False
+    assert reloaded.snapshot()["BTC-USDT-SWAP"]["loss_reduce_stage_long"] == 0

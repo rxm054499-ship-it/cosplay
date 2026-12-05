@@ -85,6 +85,29 @@ fn calc_symbol(
         })
         .unwrap_or(0.0);
     let s = structure::build(&candles_15m, &f, p);
+    // 大周期（1h/4h）只提供波动率与摆动区间，不参与 EMA/MACD 判定：
+    // 15m 仍是唯一决策周期，避免 4h 超长 EMA 的预热与 NaN 问题。
+    let candles_1h = resample_tf(candles_1m, 60 * 60 * 1000, 60);
+    let candles_4h = resample_tf(candles_1m, 4 * 60 * 60 * 1000, 240);
+    let atr_1h = features::compute(&candles_1h, p)
+        .map(|x| x.atr)
+        .unwrap_or(f64::NAN);
+    let atr_4h = features::compute(&candles_4h, p)
+        .map(|x| x.atr)
+        .unwrap_or(f64::NAN);
+    let vol_scale = htf_vol_scale(f.atr, atr_1h, atr_4h);
+    let mut s = s;
+    if let (Some((lo1, hi1)), Some((lo4, hi4))) = (
+        swing_range(&candles_1h, p.extreme_lookback_bars),
+        swing_range(&candles_4h, p.extreme_lookback_bars),
+    ) {
+        if s.lo.is_finite() && s.hi.is_finite() {
+            s.lo = s.lo.min(lo1).min(lo4);
+            s.hi = s.hi.max(hi1).max(hi4);
+        }
+        s.swing_lo = s.swing_lo.min(lo1).min(lo4);
+        s.swing_hi = s.swing_hi.max(hi1).max(hi4);
+    }
     let regime = regime::detect(&candles_15m, &f, &s, p);
     let primary_dir = crate::entry::primary_side(&f);
     let breakout_quality = if regime != Regime::Range {
@@ -168,7 +191,7 @@ fn calc_symbol(
     };
 
     let (long_pos, short_pos) = position_views(snapshot, &sym.symbol, sym.leverage);
-    let primary = match (long_pos, short_pos) {
+    let primary: Option<&PositionView> = match (&long_pos, &short_pos) {
         (Some(l), Some(h)) => Some(if l.margin >= h.margin { l } else { h }),
         (Some(l), None) => Some(l),
         (None, Some(h)) => Some(h),
@@ -224,47 +247,182 @@ fn calc_symbol(
         }
     }
 
-    let mut lifecycle_active = false;
-
-    if let Some(primary_pos) = &primary {
+    // 亏损分档减仓：多空各自按 ROE 档位推进；只在摆动区间 1/8 回撤点挂 reduce-only 限价。
+    let lot = inst.lot_sz * inst.ct_val;
+    let min_size = inst.min_sz * inst.ct_val;
+    for pos in [long_pos.as_ref(), short_pos.as_ref()].into_iter().flatten() {
+        let stage = if pos.side == Side::Long {
+            state.loss_reduce_stage_long
+        } else {
+            state.loss_reduce_stage_short
+        };
         let input = management::ManagementInput {
-            primary: primary_pos,
-            state: &state,
-            features: &f,
-            structure: &s,
+            primary: pos,
             params: p,
             mark,
             leverage: sym.leverage,
         };
-        for action in management::manage(&input, regime != Regime::Range) {
-            match action {
-                ManagementAction::CancelEntries => {
-                    cancel_entry_orders(snapshot, &sym.symbol, "band_cancel_mgmt", sym.leverage, out);
-                }
-                ManagementAction::SoftReduce { fraction } => {
-                    lifecycle_active = true;
-                    emit_limit_reduce(
-                        snapshot,
-                        &sym.symbol,
-                        inst,
-                        primary_pos.side,
-                        primary_pos.size * fraction,
-                        mark,
-                        "band_soft_reduce",
-                        sym.leverage,
-                        out,
-                    );
-                }
+        for action in management::manage(&input, stage) {
+            let ManagementAction::LossReduce { tier, fraction } = action else {
+                continue;
+            };
+            // 上一档减仓单还没成交前不叠加新档，避免一次性减过头；
+            // 一盈一亏的整侧减仓单（band_owol_reduce）同理互斥。
+            if has_pending_loss_reduce(snapshot, &sym.symbol, pos.side)
+                || has_pending_reason(snapshot, &sym.symbol, pos.side, "band_owol_reduce")
+            {
+                continue;
             }
+            let price = if tier == 1 {
+                loss_reduce_price(pos.side, &s, mark, inst.tick_sz, p.grad_step_frac)
+            } else {
+                // 第二、三档不再等回撤，直接挂被动价，确保深套时能减掉。
+                immediate_reduce_price(pos.side, mark, inst.tick_sz)
+            };
+            let Some(price) = price else {
+                continue;
+            };
+            // 第三档直接清掉剩余仓位，避免残留仓位继续扛到爆仓线。
+            let raw_size = if tier >= 3 {
+                pos.size
+            } else {
+                pos.size * fraction
+            };
+            let size = if tier >= 3 {
+                raw_size
+            } else {
+                round_lot(raw_size, lot)
+            };
+            // 清仓单允许低于最小下单量（交易所通常允许 reduce-only 全平）。
+            let above_min = tier >= 3 || size + 1e-12 >= min_size;
+            if !size.is_finite() || size <= 0.0 || !above_min {
+                continue;
+            }
+            if has_reduce_order(snapshot, &sym.symbol, pos.side, price, inst.tick_sz) {
+                continue;
+            }
+            out.push(OrderIntent {
+                symbol: sym.symbol.clone(),
+                side: pos.side,
+                action: "place".into(),
+                order_type: "limit".into(),
+                price,
+                size,
+                reduce_only: true,
+                reason: format!("band_loss_reduce_t{}", tier),
+                leverage: sym.leverage,
+            });
         }
     }
 
-    // 止盈独立于状态机；不再挂止损，锁仓/解套之外一律抗单。
-    if let Some(primary_pos) = &primary {
-        emit_exits(snapshot, sym, inst, p, &f, mark, primary_pos, out);
+    // 盈利总阀门：ROE 跨档后按剩余仓位比例平仓；与 ATR 止盈并存，谁先成交算谁。
+    for pos in [long_pos.as_ref(), short_pos.as_ref()].into_iter().flatten() {
+        let stage = if pos.side == Side::Long {
+            state.profit_take_stage_long
+        } else {
+            state.profit_take_stage_short
+        };
+        let input = management::ManagementInput {
+            primary: pos,
+            params: p,
+            mark,
+            leverage: sym.leverage,
+        };
+        for action in management::manage_profit(&input, stage) {
+            let ManagementAction::ProfitTake { fraction, .. } = action else {
+                continue;
+            };
+            if has_pending_profit_take(snapshot, &sym.symbol, pos.side) {
+                continue;
+            }
+            let Some(price) = immediate_reduce_price(pos.side, mark, inst.tick_sz) else {
+                continue;
+            };
+            let full_close = fraction >= 1.0;
+            let size = if full_close {
+                pos.size
+            } else {
+                round_lot(pos.size * fraction, lot)
+            };
+            let above_min = full_close || size + 1e-12 >= min_size;
+            if !size.is_finite() || size <= 0.0 || !above_min {
+                continue;
+            }
+            if has_reduce_order(snapshot, &sym.symbol, pos.side, price, inst.tick_sz) {
+                continue;
+            }
+            out.push(OrderIntent {
+                symbol: sym.symbol.clone(),
+                side: pos.side,
+                action: "place".into(),
+                order_type: "limit".into(),
+                price,
+                size,
+                reduce_only: true,
+                reason: "band_profit_take".into(),
+                leverage: sym.leverage,
+            });
+        }
     }
 
-    if !lifecycle_active && structure_valid {
+    // 双向持仓状态管理：多空并存时按三状态处理（双盈中轨滚盈 / 一盈一亏穿轨加减仓 / 双亏维持现状）。
+    let dual_both_win = match (&long_pos, &short_pos) {
+        (Some(l), Some(sh)) => {
+            let long_roe = management::position_roe(l.side, l.entry, mark, sym.leverage);
+            let short_roe = management::position_roe(sh.side, sh.entry, mark, sym.leverage);
+            let both_win = long_roe > 0.0 && short_roe > 0.0;
+            dual_position_logic(
+                snapshot,
+                &sym.symbol,
+                l,
+                sh,
+                both_win,
+                long_roe < 0.0 && short_roe < 0.0,
+                mark,
+                s.center,
+                &candles_15m,
+                sym.leverage,
+                p,
+                inst.tick_sz,
+                lot,
+                min_size,
+                &mut risk_ctx,
+                out,
+            );
+            both_win
+        }
+        _ => {
+            cancel_center_tps(snapshot, &sym.symbol, sym.leverage, out);
+            false
+        }
+    };
+
+    // 止盈独立于状态机；不再挂止损，锁仓/解套之外一律抗单。
+    // 持仓超时未创新高：整仓市价平掉（等价于从最大仓位开始先平），不再挂阶梯止盈。
+    let stall_exit = primary
+        .map(|pos| {
+            time_stall_exit(
+                snapshot,
+                &sym.symbol,
+                pos,
+                mark,
+                sym.leverage,
+                p,
+                candles_1m,
+                out,
+            )
+        })
+        .unwrap_or(false);
+    if !stall_exit && !dual_both_win {
+        // 双盈状态下阶梯止盈让位于中轨滚盈单，避免提前把占优侧平掉。
+        if let Some(primary_pos) = primary {
+            let mut p_tp = p.clone();
+            p_tp.tp_step_atr *= vol_scale;
+            emit_exits(snapshot, sym, inst, &p_tp, &f, mark, primary_pos, out);
+        }
+    }
+
+    if structure_valid && !stall_exit {
         if let Some(primary_pos) = &primary {
             // 梯度模式下允许在基础 rung 之外再追几档，避免首轮阶梯占满预算后无仓可追。
             let max_rungs = if s.gradient_active {
@@ -276,7 +434,8 @@ fn calc_symbol(
                 .clamp(1, max_rungs.max(1));
             let next_rung = filled + 1;
             if next_rung <= max_rungs {
-                if let Some(dec) = policy.evaluate_add(primary_pos.side, next_rung, &f, &s, &ctx, p) {
+                if let Some(mut dec) = policy.evaluate_add(primary_pos.side, next_rung, &f, &s, &ctx, p) {
+                    scale_decision(&mut dec, vol_scale);
                     emit_ladder(
                         snapshot,
                         &sym.symbol,
@@ -298,7 +457,8 @@ fn calc_symbol(
         } else {
             // 空仓：首仓正态梯，主/逆势侧由 EntryPolicy 评分决定。
             for side in [Side::Long, Side::Short] {
-                if let Some(dec) = policy.evaluate_side(side, &f, &s, &ctx, p) {
+                if let Some(mut dec) = policy.evaluate_side(side, &f, &s, &ctx, p) {
+                    scale_decision(&mut dec, vol_scale);
                     emit_ladder(
                         snapshot,
                         &sym.symbol,
@@ -377,60 +537,6 @@ fn position_views(
         None
     };
     (long, short)
-}
-
-/// 减仓/解锁：只挂 reduce-only 限价单，价格贴近现价但保持被动一侧。
-fn emit_limit_reduce(
-    snapshot: &StateSnapshot,
-    symbol: &str,
-    inst: &crate::types::InstrumentSpec,
-    side: Side,
-    raw_size: f64,
-    mark: f64,
-    reason: &str,
-    leverage: f64,
-    out: &mut Vec<OrderIntent>,
-) {
-    if !mark.is_finite() || mark <= 0.0 {
-        return;
-    }
-    let base_lot = inst.lot_sz * inst.ct_val;
-    let base_min = inst.min_sz * inst.ct_val;
-    let size = if base_lot > 0.0 {
-        (raw_size / base_lot).floor() * base_lot
-    } else {
-        raw_size
-    };
-    if !size.is_finite() || size <= 0.0 || size + 1e-12 < base_min {
-        return;
-    }
-    // 平多=卖出（挂在现价上方），平空=买入（挂在现价下方），都是 maker 限价。
-    let off = (mark * 1e-4).max(inst.tick_sz * 2.0);
-    let raw_price = match side {
-        Side::Long => mark + off,
-        Side::Short => mark - off,
-    };
-    let Some(price) = align_price(raw_price, inst.tick_sz, side) else {
-        return;
-    };
-    let passive = match side {
-        Side::Long => price > mark,
-        Side::Short => price < mark,
-    };
-    if !passive || has_reduce_order(snapshot, symbol, side, price, inst.tick_sz) {
-        return;
-    }
-    out.push(OrderIntent {
-        symbol: symbol.to_string(),
-        side,
-        action: "place".into(),
-        order_type: "limit".into(),
-        price,
-        size,
-        reduce_only: true,
-        reason: reason.to_string(),
-        leverage,
-    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -527,6 +633,250 @@ fn emit_ladder(
             leverage,
         });
     }
+}
+
+/// 持仓超时规则：建仓满 `time_stall_minutes` 分钟后，若当前浮盈仍低于建仓以来的
+/// 最大浮盈（未创新高），撤下阶梯止盈，改为整仓市价平掉（最大仓位先平）。
+///
+/// 峰值只从快照内 1m K 线回看：K 线窗口未覆盖建仓时刻时 fail closed，不触发。
+/// 返回 true 表示本轮已接管平仓（调用方不再挂止盈/加仓）。
+#[allow(clippy::too_many_arguments)]
+fn time_stall_exit(
+    snapshot: &StateSnapshot,
+    symbol: &str,
+    pos: &PositionView,
+    mark: f64,
+    leverage: f64,
+    p: &crate::types::ResistanceBandParams,
+    candles_1m: &[Candle],
+    out: &mut Vec<OrderIntent>,
+) -> bool {
+    if !p.time_stall_enabled || !p.time_stall_minutes.is_finite() || p.time_stall_minutes <= 0.0 {
+        return false;
+    }
+    if pos.opened_ms <= 0 || pos.size <= 0.0 {
+        return false;
+    }
+    let hold_ms = (p.time_stall_minutes * 60_000.0).round() as i64;
+    if snapshot.timestamp_ms.saturating_sub(pos.opened_ms) < hold_ms {
+        return false;
+    }
+    // 窗口必须覆盖建仓时刻，否则峰值不可信，fail closed。
+    let Some(first) = candles_1m.first() else {
+        return false;
+    };
+    if first.ts_ms > pos.opened_ms {
+        return false;
+    }
+    let mut favorable = pos.entry;
+    for candle in candles_1m
+        .iter()
+        .filter(|c| c.ts_ms.saturating_add(60_000) > pos.opened_ms)
+    {
+        // 用收盘价衡量“浮盈峰值”：避免同一根 K 线的最高价天然高于收盘价，
+        // 导致任何时刻都被判成“未创新高”。
+        match pos.side {
+            Side::Long => favorable = favorable.max(candle.close),
+            Side::Short => favorable = favorable.min(candle.close),
+        }
+    }
+    let current = management::position_roe(pos.side, pos.entry, mark, leverage);
+    let peak = management::position_roe(pos.side, pos.entry, favorable, leverage);
+    // 只处理“仍有浮盈但已回撤”的持仓；亏损交给亏损分档减仓。
+    if current <= 0.0 || current + 1e-9 >= peak {
+        return false;
+    }
+    // 已有一张超时平仓单在场：视为已接管，不重复发单。
+    if snapshot.open_orders.iter().any(|o| {
+        o.symbol == symbol
+            && o.side == pos.side
+            && o.reduce_only
+            && o.reason.starts_with("band_time_stall")
+    }) {
+        return true;
+    }
+    out.push(OrderIntent {
+        symbol: symbol.to_string(),
+        side: pos.side,
+        action: "place".into(),
+        order_type: "market".into(),
+        price: mark,
+        size: pos.size,
+        reduce_only: true,
+        reason: "band_time_stall_close".into(),
+        leverage,
+    });
+    true
+}
+
+/// 双向持仓状态管理（多空并存）：
+/// - 双双浮盈：在中轨提前挂 reduce-only 限价单。只挂"未穿越现价"的那一侧（平多需
+///   中轨高于现价、平空需中轨低于现价），价格回穿中轨时自动平掉对应侧；占优侧继续
+///   持有滚盈，直到价格也回到中轨被平。状态离开双盈时撤销残留滚盈单。
+/// - 一盈一亏：仅当本根 15m 收盘价刚穿越中轨时触发一次——上穿加多减空，下穿加空减多。
+///   有利侧按半档预算市价加仓（预算不足则放弃加仓）；不利侧整侧被动限价减仓。
+/// - 双双浮亏：不新增动作，维持现有亏损分档减仓，等状态自然走到一盈一亏。
+///
+/// 中轨（center）非有限正值时 fail closed，不做任何动作。
+#[allow(clippy::too_many_arguments)]
+fn dual_position_logic(
+    snapshot: &StateSnapshot,
+    symbol: &str,
+    long_pos: &PositionView,
+    short_pos: &PositionView,
+    both_win: bool,
+    both_lose: bool,
+    mark: f64,
+    center: f64,
+    candles_15m: &[Candle],
+    leverage: f64,
+    p: &crate::types::ResistanceBandParams,
+    tick: f64,
+    lot: f64,
+    min_size: f64,
+    risk_ctx: &mut RiskContext,
+    out: &mut Vec<OrderIntent>,
+) {
+    if !both_win {
+        // 状态离开双盈：残留的中轨滚盈单要么已成交、要么已失效（可能变成亏损平仓），撤销。
+        cancel_center_tps(snapshot, symbol, leverage, out);
+    }
+    if !center.is_finite() || center <= 0.0 || !mark.is_finite() || mark <= 0.0 {
+        return;
+    }
+    if both_win {
+        // 只挂能"挂得住"的一侧：平多（sell@center）在现价低于中轨时挂单；
+        // 平空（buy@center）在现价高于中轨时挂单。已穿越的会被立即成交，不符合滚盈语义。
+        let (side, pos) = if center > mark {
+            (Side::Long, long_pos)
+        } else if center < mark {
+            (Side::Short, short_pos)
+        } else {
+            return;
+        };
+        if pos.size <= 0.0 || has_reduce_order(snapshot, symbol, side, center, tick) {
+            return;
+        }
+        out.push(OrderIntent {
+            symbol: symbol.to_string(),
+            side,
+            action: "place".into(),
+            order_type: "limit".into(),
+            price: center,
+            size: pos.size,
+            reduce_only: true,
+            reason: "band_lock_tp_center".into(),
+            leverage,
+        });
+        return;
+    }
+    if both_lose {
+        return;
+    }
+    // 一盈一亏：仅在本根 15m 收盘刚穿越中轨时触发一次（无状态、重启可复现）。
+    if candles_15m.len() < 2 {
+        return;
+    }
+    let c_prev = candles_15m[candles_15m.len() - 2].close;
+    let c_last = candles_15m[candles_15m.len() - 1].close;
+    let favorable = if c_prev <= center && c_last > center {
+        Side::Long
+    } else if c_prev >= center && c_last < center {
+        Side::Short
+    } else {
+        return;
+    };
+    let adverse = match favorable {
+        Side::Long => short_pos,
+        Side::Short => long_pos,
+    };
+
+    // 有利侧：半档预算市价加仓。
+    let add_margin = p.rung_base_margin_usdt * 0.5;
+    if add_margin.is_finite()
+        && add_margin > 0.0
+        && risk_ctx.remaining_symbol_margin_usdt >= add_margin
+        && risk_ctx.remaining_gross_margin_usdt >= add_margin
+        && risk_ctx.remaining_available_usdt >= add_margin
+    {
+        let notional = add_margin * leverage;
+        let size = round_lot(notional / mark, lot);
+        if size.is_finite() && size >= min_size {
+            out.push(OrderIntent {
+                symbol: symbol.to_string(),
+                side: favorable,
+                action: "place".into(),
+                order_type: "market".into(),
+                price: mark,
+                size,
+                reduce_only: false,
+                reason: format!(
+                    "band_owol_add_{}",
+                    if favorable == Side::Long { "long" } else { "short" }
+                ),
+                leverage,
+            });
+            risk_ctx.remaining_symbol_margin_usdt -= add_margin;
+            risk_ctx.remaining_gross_margin_usdt -= add_margin;
+            risk_ctx.remaining_available_usdt -= add_margin;
+        }
+    }
+
+    // 不利侧：整侧被动限价减仓（不追价，可能不成交；成交则彻底解除亏损侧）。
+    if adverse.size <= 0.0 {
+        return;
+    }
+    let Some(price) = immediate_reduce_price(adverse.side, mark, tick) else {
+        return;
+    };
+    if has_reduce_order(snapshot, symbol, adverse.side, price, tick)
+        || has_pending_loss_reduce(snapshot, symbol, adverse.side)
+        || has_pending_reason(snapshot, symbol, adverse.side, "band_owol_reduce")
+    {
+        return;
+    }
+    out.push(OrderIntent {
+        symbol: symbol.to_string(),
+        side: adverse.side,
+        action: "place".into(),
+        order_type: "limit".into(),
+        price,
+        size: adverse.size,
+        reduce_only: true,
+        reason: "band_owol_reduce".into(),
+        leverage,
+    });
+}
+
+/// 撤销残留的中轨滚盈单（该单只为双盈滚盈状态服务）。
+fn cancel_center_tps(
+    snapshot: &StateSnapshot,
+    symbol: &str,
+    leverage: f64,
+    out: &mut Vec<OrderIntent>,
+) {
+    for o in &snapshot.open_orders {
+        if o.symbol == symbol && o.reduce_only && o.reason == "band_lock_tp_center" {
+            out.push(OrderIntent {
+                symbol: symbol.to_string(),
+                side: o.side,
+                action: "cancel".into(),
+                order_type: "limit".into(),
+                price: o.price,
+                size: o.size,
+                reduce_only: false,
+                reason: "band_lock_tp_cancel".into(),
+                leverage,
+            });
+        }
+    }
+}
+
+/// 同方向已有未成交的指定 reason 前缀的 reduce-only 单时返回 true。
+fn has_pending_reason(snapshot: &StateSnapshot, symbol: &str, side: Side, prefix: &str) -> bool {
+    snapshot.open_orders.iter().any(|o| {
+        o.symbol == symbol && o.side == side && o.reduce_only && o.reason.starts_with(prefix)
+    })
 }
 
 /// 梯度限价止盈：
@@ -733,32 +1083,6 @@ fn cancel_band_entries(
     }
 }
 
-fn cancel_entry_orders(
-    snapshot: &StateSnapshot,
-    symbol: &str,
-    reason: &str,
-    leverage: f64,
-    out: &mut Vec<OrderIntent>,
-) {
-    for o in &snapshot.open_orders {
-        let is_entry =
-            o.reason.starts_with("band_entry") || o.reason.starts_with("band_trend_add");
-        if o.symbol == symbol && !o.reduce_only && is_entry {
-            out.push(OrderIntent {
-                symbol: symbol.to_string(),
-                side: o.side,
-                action: "cancel".into(),
-                order_type: "limit".into(),
-                price: o.price,
-                size: o.size,
-                reduce_only: false,
-                reason: reason.to_string(),
-                leverage,
-            });
-        }
-    }
-}
-
 fn has_same_intent(out: &[OrderIntent], symbol: &str, side: Side, price: f64, tick: f64) -> bool {
     out.iter().any(|i| {
         i.symbol == symbol
@@ -791,6 +1115,69 @@ fn reason(symbol: &str, reason: &str) -> DecisionTrace {
         symbol: symbol.to_string(),
         reason: reason.to_string(),
     }
+}
+
+/// 亏损减仓价：最近摆动区间的有利回撤点（long：低点 + frac×区间；short 对称）。
+fn loss_reduce_price(
+    side: Side,
+    s: &crate::structure::MarketStructure,
+    mark: f64,
+    tick: f64,
+    retrace_frac: f64,
+) -> Option<f64> {
+    let range = s.swing_hi - s.swing_lo;
+    if !range.is_finite() || range <= 0.0 || !mark.is_finite() || mark <= 0.0 {
+        return None;
+    }
+    let frac = retrace_frac.clamp(0.0, 1.0);
+    let raw = match side {
+        Side::Long => s.swing_lo + frac * range,
+        Side::Short => s.swing_hi - frac * range,
+    };
+    let price = align_price(raw, tick, side)?;
+    let passive = match side {
+        Side::Long => price > mark + tick * 0.5,
+        Side::Short => price < mark - tick * 0.5,
+    };
+    passive.then_some(price)
+}
+
+/// 深档减仓价：贴着现价的被动一侧，不等回撤。
+fn immediate_reduce_price(side: Side, mark: f64, tick: f64) -> Option<f64> {
+    if !mark.is_finite() || mark <= 0.0 {
+        return None;
+    }
+    let off = (mark * 1e-4).max(tick * 2.0);
+    let raw = match side {
+        Side::Long => mark + off,
+        Side::Short => mark - off,
+    };
+    let price = align_price(raw, tick, side)?;
+    let passive = match side {
+        Side::Long => price > mark,
+        Side::Short => price < mark,
+    };
+    passive.then_some(price)
+}
+
+/// 同方向已有未成交的亏损减仓单时，不再叠加下一档。
+fn has_pending_loss_reduce(snapshot: &StateSnapshot, symbol: &str, side: Side) -> bool {
+    snapshot.open_orders.iter().any(|o| {
+        o.symbol == symbol
+            && o.side == side
+            && o.reduce_only
+            && o.reason.starts_with("band_loss_reduce")
+    })
+}
+
+/// 同方向已有未成交的盈利阀平仓单时，不再叠加下一档。
+fn has_pending_profit_take(snapshot: &StateSnapshot, symbol: &str, side: Side) -> bool {
+    snapshot.open_orders.iter().any(|o| {
+        o.symbol == symbol
+            && o.side == side
+            && o.reduce_only
+            && o.reason.starts_with("band_profit_take")
+    })
 }
 
 /// 1m K 线 → 完整 15m K 线；丢弃未走完的当前 15m 桶与不完整桶。
@@ -837,8 +1224,86 @@ fn resample_15m(candles: &[Candle]) -> Vec<Candle> {
     out
 }
 
-fn align_price(price: f64, tick: f64, side: Side) -> Option<f64> {
-    if !price.is_finite() || price <= 0.0 || !tick.is_finite() || tick <= 0.0 {
+/// 1m K 线 → 指定周期 K 线；只保留根数完整的桶。
+fn resample_tf(candles: &[Candle], bucket_ms: i64, expected: usize) -> Vec<Candle> {
+    if bucket_ms <= 0 || expected == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut current: Option<i64> = None;
+    let mut bars: Vec<&Candle> = Vec::new();
+
+    let flush = |bars: &mut Vec<&Candle>, out: &mut Vec<Candle>| {
+        if bars.len() == expected {
+            let first = bars[0];
+            let last = *bars.last().unwrap();
+            out.push(Candle {
+                ts_ms: first.ts_ms,
+                open: first.open,
+                high: bars.iter().map(|c| c.high).fold(f64::NEG_INFINITY, f64::max),
+                low: bars.iter().map(|c| c.low).fold(f64::INFINITY, f64::min),
+                close: last.close,
+                volume: bars.iter().map(|c| c.volume).sum(),
+            });
+        }
+        bars.clear();
+    };
+
+    for c in candles {
+        let b = c.ts_ms - c.ts_ms.rem_euclid(bucket_ms);
+        if current != Some(b) {
+            if current.is_some() {
+                flush(&mut bars, &mut out);
+            }
+            current = Some(b);
+        }
+        bars.push(c);
+    }
+    flush(&mut bars, &mut out);
+    out
+}
+
+/// 最近 `bars` 根 K 线的摆动高低点。
+fn swing_range(candles: &[Candle], bars: usize) -> Option<(f64, f64)> {
+    if candles.is_empty() || bars == 0 {
+        return None;
+    }
+    let tail = &candles[candles.len().saturating_sub(bars)..];
+    let lo = tail.iter().map(|c| c.low).fold(f64::INFINITY, f64::min);
+    let hi = tail.iter().map(|c| c.high).fold(f64::NEG_INFINITY, f64::max);
+    (lo.is_finite() && hi.is_finite() && hi > lo).then_some((lo, hi))
+}
+
+/// 大周期波动率相对 15m 的归一化倍数：正常波动约 1，夹在 [0.5, 2]。
+fn htf_vol_scale(atr_15m: f64, atr_1h: f64, atr_4h: f64) -> f64 {
+    if !atr_15m.is_finite() || atr_15m <= 0.0 {
+        return 1.0;
+    }
+    let mut parts = Vec::new();
+    if atr_1h.is_finite() && atr_1h > 0.0 {
+        parts.push(atr_1h / (atr_15m * 2.0));
+    }
+    if atr_4h.is_finite() && atr_4h > 0.0 {
+        parts.push(atr_4h / (atr_15m * 4.0));
+    }
+    if parts.is_empty() {
+        return 1.0;
+    }
+    let avg = parts.iter().sum::<f64>() / parts.len() as f64;
+    avg.clamp(0.5, 2.0)
+}
+
+/// 按大周期波动率缩放 15m 入场阶梯的间距与区间宽度。
+fn scale_decision(dec: &mut crate::entry::EntryDecision, scale: f64) {
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    dec.sigma *= scale;
+    dec.zone_lo = dec.anchor - (dec.anchor - dec.zone_lo) * scale;
+    dec.zone_hi = dec.anchor + (dec.zone_hi - dec.anchor) * scale;
+}
+
+fn align_price(price: f64, tick: f64, side: Side) -> Option<f64> {    if !price.is_finite() || price <= 0.0 || !tick.is_finite() || tick <= 0.0 {
         return None;
     }
     let aligned = match side {
@@ -998,6 +1463,18 @@ pub fn diagnostics(snapshot: &StateSnapshot) -> Result<Vec<serde_json::Value>, O
             })
             .unwrap_or(0.0);
         let s = structure::build(&candles_15m, &f, p);
+        // 多周期轨道：与决策层同源的 1h/4h 摆动高低点，仅供可视化逐周期展示。
+        let candles_1h = resample_tf(candles_1m, 60 * 60 * 1000, 60);
+        let candles_4h = resample_tf(candles_1m, 4 * 60 * 60 * 1000, 240);
+        let swing_1h = swing_range(&candles_1h, p.extreme_lookback_bars);
+        let swing_4h = swing_range(&candles_4h, p.extreme_lookback_bars);
+        let atr_1h = features::compute(&candles_1h, p)
+            .map(|x| x.atr)
+            .unwrap_or(f64::NAN);
+        let atr_4h = features::compute(&candles_4h, p)
+            .map(|x| x.atr)
+            .unwrap_or(f64::NAN);
+        let vol_scale = htf_vol_scale(f.atr, atr_1h, atr_4h);
         let regime = regime::detect(&candles_15m, &f, &s, p);
         let breakout_quality = if regime != Regime::Range {
             candles_15m
@@ -1139,6 +1616,14 @@ pub fn diagnostics(snapshot: &StateSnapshot) -> Result<Vec<serde_json::Value>, O
             "trend_strength": s.trend_strength,
             "touches_lo": s.touches_lo,
             "touches_hi": s.touches_hi,
+            // 1h/4h 各自周期的摆动轨道（Donchian 高低点），供报告分面板绘制。
+            "track_1h_lo": swing_1h.map(|v| v.0),
+            "track_1h_hi": swing_1h.map(|v| v.1),
+            "track_4h_lo": swing_4h.map(|v| v.0),
+            "track_4h_hi": swing_4h.map(|v| v.1),
+            "atr_1h": atr_1h,
+            "atr_4h": atr_4h,
+            "vol_scale": vol_scale,
             "entries": entries,
         }));
     }
@@ -1307,6 +1792,221 @@ mod tests {
         assert!(intents
             .iter()
             .all(|i| !i.reason.starts_with("band_entry_")));
+    }
+
+    #[test]
+    fn time_stall_closes_position_when_profit_not_at_peak() {
+        let mut s = snapshot(true);
+        // 建仓 10 分钟后已持仓 50 分钟；现价低于建仓以来最高价，浮盈未创新高。
+        s.timestamp_ms = 3_600_000;
+        s.positions.push(crate::types::Position {
+            symbol: "BTC-USDT-SWAP".to_string(),
+            side: Side::Long,
+            size: 0.5,
+            entry_price: 96.0,
+            opened_ms: 600_000,
+        });
+        let intents = calc_orders(&s).unwrap();
+        assert!(intents.iter().any(|i| i.reduce_only
+            && i.order_type == "market"
+            && i.reason == "band_time_stall_close"
+            && (i.size - 0.5).abs() < 1e-9));
+        // 超时平仓接管后不再挂阶梯止盈。
+        assert!(!intents.iter().any(|i| i.reason.starts_with("band_tp")));
+    }
+
+    // ---- 双向持仓状态管理（dual_position_logic）----
+
+    use crate::management::PositionView;
+    use crate::risk::RiskContext;
+
+    fn pv(side: Side, size: f64, entry: f64) -> PositionView {
+        PositionView {
+            side,
+            size,
+            entry,
+            margin: 10.0,
+            opened_ms: 0,
+        }
+    }
+
+    fn dual_risk() -> RiskContext {
+        RiskContext {
+            leverage: 10.0,
+            remaining_symbol_margin_usdt: 100.0,
+            remaining_gross_margin_usdt: 100.0,
+            remaining_available_usdt: 100.0,
+            max_level_notional_usdt: 150.0,
+        }
+    }
+
+    fn resting_order(side: Side, price: f64, reason: &str) -> crate::types::OpenOrder {
+        crate::types::OpenOrder {
+            symbol: "BTC-USDT-SWAP".to_string(),
+            side,
+            price,
+            size: 2.0,
+            reduce_only: true,
+            reason: reason.to_string(),
+            ts_ms: 0,
+        }
+    }
+
+    #[test]
+    fn dual_both_win_parks_center_tp_below_mark() {
+        // mark=98 < center=100：只挂平多单（sell@100）；平空单已穿越现价，不可挂。
+        let s = snapshot(true);
+        let p = params();
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 105.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, true, false, 98.0, 100.0,
+            &[c(0, 99.0), c(60_000, 98.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        let tps: Vec<_> = out
+            .iter()
+            .filter(|i| i.reason == "band_lock_tp_center")
+            .collect();
+        assert_eq!(tps.len(), 1);
+        assert_eq!(tps[0].side, Side::Long);
+        assert!((tps[0].price - 100.0).abs() < 1e-9);
+        assert!(tps[0].reduce_only && tps[0].order_type == "limit");
+    }
+
+    #[test]
+    fn dual_both_win_parks_center_tp_above_mark() {
+        // mark=102 > center=100：只挂平空单（buy@100）。
+        let s = snapshot(true);
+        let p = params();
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 105.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, true, false, 102.0, 100.0,
+            &[c(0, 101.0), c(60_000, 102.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        let tps: Vec<_> = out
+            .iter()
+            .filter(|i| i.reason == "band_lock_tp_center")
+            .collect();
+        assert_eq!(tps.len(), 1);
+        assert_eq!(tps[0].side, Side::Short);
+        assert!((tps[0].price - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dual_both_win_does_not_stack_center_tp() {
+        let mut s = snapshot(true);
+        s.open_orders
+            .push(resting_order(Side::Long, 100.0, "band_lock_tp_center"));
+        let p = params();
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 105.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, true, false, 98.0, 100.0,
+            &[c(0, 99.0), c(60_000, 98.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn dual_leaving_both_win_cancels_leftover_center_tp() {
+        let mut s = snapshot(true);
+        s.open_orders
+            .push(resting_order(Side::Long, 100.0, "band_lock_tp_center"));
+        let p = params();
+        // 一盈一亏（多 95 赢 / 空 105 亏），收盘无穿轨 → 只撤残留滚盈单，不产生新委托。
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 105.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, false, false, 96.0, 100.0,
+            &[c(0, 96.0), c(60_000, 96.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        assert!(out
+            .iter()
+            .any(|i| i.action == "cancel" && i.reason == "band_lock_tp_cancel"));
+        assert!(!out.iter().any(|i| i.action == "place"));
+    }
+
+    #[test]
+    fn dual_both_lose_only_cancels_center_tp() {
+        let mut s = snapshot(true);
+        s.open_orders
+            .push(resting_order(Side::Long, 100.0, "band_lock_tp_center"));
+        let p = params();
+        // 双亏：不新增动作。
+        let long = pv(Side::Long, 2.0, 105.0);
+        let short = pv(Side::Short, 2.0, 95.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, false, true, 98.0, 100.0,
+            &[c(0, 98.0), c(60_000, 98.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        assert!(out.iter().any(|i| i.action == "cancel"));
+        assert!(!out.iter().any(|i| i.action == "place"));
+    }
+
+    #[test]
+    fn dual_owol_cross_up_adds_long_reduces_short() {
+        let s = snapshot(true);
+        let p = params();
+        // 收盘 99 -> 101 上穿中轨 100：加多（半档市价）+ 减空（整侧被动限价）。
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 99.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, false, false, 101.0, 100.0,
+            &[c(0, 99.0), c(60_000, 101.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        let adds: Vec<_> = out
+            .iter()
+            .filter(|i| i.reason == "band_owol_add_long")
+            .collect();
+        assert_eq!(adds.len(), 1);
+        assert_eq!(adds[0].order_type, "market");
+        assert!(adds[0].size > 0.0 && !adds[0].reduce_only);
+        let reduces: Vec<_> = out
+            .iter()
+            .filter(|i| i.reason == "band_owol_reduce")
+            .collect();
+        assert_eq!(reduces.len(), 1);
+        assert_eq!(reduces[0].side, Side::Short);
+        assert!((reduces[0].size - 2.0).abs() < 1e-9);
+        assert!(reduces[0].price < 101.0, "平空被动价应低于现价");
+        // 半档预算已从风险余量中扣减。
+        assert!(risk.remaining_symbol_margin_usdt < 100.0);
+    }
+
+    #[test]
+    fn dual_owol_requires_fresh_cross() {
+        let s = snapshot(true);
+        let p = params();
+        // 收盘未穿轨：不触发加减仓。
+        let long = pv(Side::Long, 2.0, 95.0);
+        let short = pv(Side::Short, 2.0, 99.0);
+        let mut risk = dual_risk();
+        let mut out = Vec::new();
+        dual_position_logic(
+            &s, "BTC-USDT-SWAP", &long, &short, false, false, 101.0, 100.0,
+            &[c(0, 101.0), c(60_000, 101.0)], 10.0, &p, 0.1, 0.01, 0.01,
+            &mut risk, &mut out,
+        );
+        assert!(out.is_empty());
     }
 
     #[test]

@@ -34,13 +34,22 @@ class BandStateStore:
             for k, v in (states or {}).items()
             if isinstance(v, dict)
         }
+        # 旧版状态文件没有分档字段：按 fail-closed 置满，不重放历史减仓。
+        for state in self.states.values():
+            state.setdefault("loss_reduce_stage_long", 3)
+            state.setdefault("loss_reduce_stage_short", 3)
+            state.setdefault("profit_take_stage_long", 3)
+            state.setdefault("profit_take_stage_short", 3)
         self.flat = {str(s) for s in (flat or [])}
 
     def _fresh(self, opened_ms: int) -> dict[str, Any]:
         return {
             "cycle_id": str(opened_ms),
             "lock_used": False,
-            "soft_reduce_done": False,
+            "loss_reduce_stage_long": 0,
+            "loss_reduce_stage_short": 0,
+            "profit_take_stage_long": 0,
+            "profit_take_stage_short": 0,
             "lock_started_ms": 0,
             "unlock_stage": 0,
         }
@@ -50,7 +59,11 @@ class BandStateStore:
         return {
             "cycle_id": "",
             "lock_used": True,
-            "soft_reduce_done": True,
+            # 状态缺失时视为三档都已减过，避免重启后重复减仓。
+            "loss_reduce_stage_long": 3,
+            "loss_reduce_stage_short": 3,
+            "profit_take_stage_long": 3,
+            "profit_take_stage_short": 3,
             "lock_started_ms": 0,
             "unlock_stage": 0,
         }
@@ -79,7 +92,7 @@ class BandStateStore:
                         opened = int(active[symbol].get("opened_ms") or now_ms)
                         self.states[symbol] = self._fresh(opened)
                     else:
-                        # 启动时已有持仓但状态文件缺失：不重放软减仓/锁仓。
+                        # 启动时已有持仓但状态文件缺失：不重放减仓/锁仓。
                         self.states[symbol] = self._fail_closed()
                     changed = True
                 self.flat.discard(symbol)
@@ -101,9 +114,34 @@ class BandStateStore:
             state = self.states.get(symbol)
             if state is None:
                 continue
-            if reason.startswith("band_soft_reduce") and not state.get("soft_reduce_done"):
-                state["soft_reduce_done"] = True
-                changed = True
+            if reason.startswith("band_loss_reduce_t"):
+                try:
+                    tier = min(3, max(0, int(reason.rsplit("t", 1)[1])))
+                except (IndexError, ValueError):
+                    tier = 0
+                side = str(event.get("side", ""))
+                key = (
+                    "loss_reduce_stage_long"
+                    if side == "long"
+                    else "loss_reduce_stage_short"
+                    if side == "short"
+                    else ""
+                )
+                if key and tier > int(state.get(key, 0)):
+                    state[key] = tier
+                    changed = True
+            if reason.startswith("band_profit_take"):
+                side = str(event.get("side", ""))
+                key = (
+                    "profit_take_stage_long"
+                    if side == "long"
+                    else "profit_take_stage_short"
+                    if side == "short"
+                    else ""
+                )
+                if key and int(state.get(key, 0)) < 1:
+                    state[key] = 1
+                    changed = True
             if reason.startswith("band_hedge") and not state.get("lock_used"):
                 state["lock_used"] = True
                 state["lock_started_ms"] = now_ms

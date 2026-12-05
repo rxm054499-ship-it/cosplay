@@ -112,9 +112,6 @@ pub fn build(
     let touches_lo = recent.iter().filter(|c| c.low <= lo + touch_band).count();
     let touches_hi = recent.iter().filter(|c| c.high >= hi - touch_band).count();
 
-    let trend_strength = (f.ema_fast - f.ema_slow).abs() / f.atr
-        + f.macd_hist.abs() / f.atr;
-
     let ext_n = p.extreme_lookback_bars;
     if ext_n == 0 || candles.len() < ext_n {
         out.invalid_reason = Some("band_no_extreme".into());
@@ -249,6 +246,17 @@ pub fn build(
         && hi_next.is_finite()
         && lo_next.is_finite()
         && lo_next > 0.0;
+
+    // 趋势过强：现价与预测下一段都偏离 EMA9（ema_fast）超过 trend_max 个 ATR，且同向。
+    // 预测轨不可用时退化为只看现价，避免因缺少外推而放行。
+    let next_ref = if forecast_active { center_next } else { f.close };
+    let dev_now = (f.close - f.ema_fast) / f.atr;
+    let dev_next = (next_ref - f.ema_fast) / f.atr;
+    let trend_strength = if dev_now * dev_next > 0.0 {
+        dev_now.abs().min(dev_next.abs())
+    } else {
+        0.0
+    };
 
     let width_bps = 2.0 * width / center * 10000.0;
     let mut invalid_reason = None;

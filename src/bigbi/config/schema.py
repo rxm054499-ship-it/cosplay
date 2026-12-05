@@ -42,7 +42,7 @@ class ResistanceBandConfig(BaseModel):
     enabled: bool = False
 
     # features
-    ema_fast: int = Field(default=20, ge=2)
+    ema_fast: int = Field(default=9, ge=2)
     ema_slow: int = Field(default=60, ge=3)
     macd_fast: int = Field(default=12, ge=2)
     macd_slow: int = Field(default=26, ge=3)
@@ -64,7 +64,7 @@ class ResistanceBandConfig(BaseModel):
     band_containment_min: float = Field(default=0.70, ge=0, le=1)
     touch_min: int = Field(default=2, ge=0)
     skew_norm: float = Field(default=1.0, gt=0)
-    trend_max: float = Field(default=1.5, gt=0)
+    trend_max: float = Field(default=1.0, gt=0)
     anchor_mode: str = "extreme"
     extreme_lookback_bars: int = Field(default=60, ge=3)
     extreme_quantile: float = Field(default=0.05, gt=0, lt=0.5)
@@ -132,8 +132,16 @@ class ResistanceBandConfig(BaseModel):
     max_spread_bps: float = Field(default=8.0, ge=0)
 
     # management / lock
-    soft_reduce_roe: float = Field(default=8.0, gt=0)
-    soft_reduce_frac: float = Field(default=0.25, gt=0, lt=1)
+    # 亏损分档减仓：ROE ≤ -阈值 时减掉剩余仓位的 loss_reduce_frac。
+    loss_reduce_roe_1: float = Field(default=10.0, gt=0)
+    loss_reduce_roe_2: float = Field(default=40.0, gt=0)
+    loss_reduce_roe_3: float = Field(default=60.0, gt=0)
+    loss_reduce_frac: float = Field(default=0.3333, gt=0, lt=1)
+    # 盈利总阀门：ROE ≥ 阈值时全平剩余仓位。
+    profit_take_roe: float = Field(default=80.0, gt=0)
+    # 持仓超时：满 N 分钟后浮盈仍低于建仓以来峰值（未创新高）则整仓市价平掉。
+    time_stall_enabled: bool = True
+    time_stall_minutes: float = Field(default=30.0, gt=0)
     lock_trigger_roe: float = Field(default=12.0, gt=0)
     hedge_ratio: float = Field(default=0.50, gt=0, le=1)
     max_hedge_ratio: float = Field(default=0.60, gt=0, le=1)

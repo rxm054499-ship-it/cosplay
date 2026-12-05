@@ -464,6 +464,19 @@ fn run_with_decider(
                     }));
                     if pos.size <= 1e-12 {
                         positions.remove(&pos_key);
+                        // 该方向归零后，亏损减仓进度随之重置。
+                        if let Some(st) = band_state.get_mut(&sym.symbol) {
+                            match pos_key.1 {
+                                Side::Long => {
+                                    st.loss_reduce_stage_long = 0;
+                                    st.profit_take_stage_long = 0;
+                                }
+                                Side::Short => {
+                                    st.loss_reduce_stage_short = 0;
+                                    st.profit_take_stage_short = 0;
+                                }
+                            }
+                        }
                     }
                 } else {
                     // 记录开仓成交，供「同一路径冷却 N 分钟」判定；只保留最近一小时。
@@ -495,7 +508,10 @@ fn run_with_decider(
                         .or_insert(BandRuntimeState {
                             cycle_id: close_ms.to_string(),
                             lock_used: false,
-                            soft_reduce_done: false,
+                            loss_reduce_stage_long: 0,
+                            loss_reduce_stage_short: 0,
+                            profit_take_stage_long: 0,
+                            profit_take_stage_short: 0,
                             lock_started_ms: 0,
                             unlock_stage: 0,
                         });
@@ -594,9 +610,21 @@ fn run_with_decider(
                 liq_keys.push((symbol.clone(), pos.side));
             }
         }
-        for key in liq_keys {
-            // 强平后移除该方向仓位；反方向仓位独立保留。
-            positions.remove(&key);
+        for key in &liq_keys {
+            // 强平后该方向的减仓进度清零；反方向仓位与进度独立保留。
+            if let Some(st) = band_state.get_mut(&key.0) {
+                match key.1 {
+                    Side::Long => {
+                        st.loss_reduce_stage_long = 0;
+                        st.profit_take_stage_long = 0;
+                    }
+                    Side::Short => {
+                        st.loss_reduce_stage_short = 0;
+                        st.profit_take_stage_short = 0;
+                    }
+                }
+            }
+            positions.remove(key);
         }
         pending.retain(|o| {
             !o.reduce_only || positions.contains_key(&(o.symbol.clone(), o.side))
@@ -853,8 +881,21 @@ fn update_band_state(intent: &OrderIntent, states: &mut HashMap<String, BandRunt
         return;
     };
     let reason = intent.reason.as_str();
-    if reason.starts_with("band_soft_reduce") {
-        state.soft_reduce_done = true;
+    if let Some(rest) = reason.strip_prefix("band_loss_reduce_t") {
+        if let Ok(tier) = rest.parse::<u8>() {
+            let slot = match intent.side {
+                Side::Long => &mut state.loss_reduce_stage_long,
+                Side::Short => &mut state.loss_reduce_stage_short,
+            };
+            *slot = (*slot).max(tier.min(3));
+        }
+    }
+    if reason.starts_with("band_profit_take") {
+        let slot = match intent.side {
+            Side::Long => &mut state.profit_take_stage_long,
+            Side::Short => &mut state.profit_take_stage_short,
+        };
+        *slot = 1;
     }
 }
 
