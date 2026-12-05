@@ -11,8 +11,8 @@ use serde_json::json;
 
 use crate::orchestrator;
 use crate::types::{
-    BandRuntimeState, Candle, DecisionTrace, FillRecord, InstrumentSpec, OpenOrder, OrderIntent,
-    Position, PriceSample, Side, StateSnapshot, StrategySet,
+    BandRuntimeState, Btp1RuntimeState, Candle, DecisionTrace, FillRecord, InstrumentSpec,
+    OpenOrder, OrderIntent, Position, PriceSample, Side, StateSnapshot, StrategySet,
 };
 
 /// 决策可见的 1m K 线窗口：覆盖胜率回看的 72 个整点周期（72h = 4320 根），
@@ -88,6 +88,8 @@ struct SimPos {
     entry: f64,
     /// 开仓时刻（毫秒），首档止盈判定与回撤保护据此回看峰值。
     opened_ms: i64,
+    /// 该仓位实际使用的杠杆（BTP1 会按信号自适应，强平必须按真实杠杆模拟）。
+    leverage: f64,
 }
 
 type PosKey = (String, Side);
@@ -103,6 +105,8 @@ struct Pending {
     leverage: f64,
     order_type: String,
     created_ms: i64,
+    /// 策略实际下单时刻（快照 ts_ms）；与 created_ms 分离，避免 TTL 判定被撮合补偿时间污染。
+    placed_ms: i64,
 }
 
 struct SymData {
@@ -202,8 +206,22 @@ fn run_with_decider(
     let mut realized = 0.0f64;
     let mut positions: HashMap<PosKey, SimPos> = HashMap::new();
     let mut band_state: HashMap<String, BandRuntimeState> = HashMap::new();
+    let mut btp1_last_exit: HashMap<String, i64> = HashMap::new();
+    let mut btp1_active: HashMap<String, Side> = HashMap::new();
     let mut pending: Vec<Pending> = Vec::new();
     let mut recent_fills: Vec<FillRecord> = Vec::new();
+    let btp1_symbols: BTreeSet<String> = input
+        .params
+        .symbols
+        .iter()
+        .filter(|s| {
+            s.btp1
+                .as_ref()
+                .map(|p| p.enabled)
+                .unwrap_or(false)
+        })
+        .map(|s| s.symbol.clone())
+        .collect();
 
     let mut fills: Vec<serde_json::Value> = Vec::new();
     let mut orders: Vec<serde_json::Value> = Vec::new();
@@ -464,6 +482,10 @@ fn run_with_decider(
                     }));
                     if pos.size <= 1e-12 {
                         positions.remove(&pos_key);
+                        if btp1_symbols.contains(sym.symbol.as_str()) {
+                            btp1_last_exit.insert(sym.symbol.clone(), close_ms);
+                            btp1_active.remove(&sym.symbol);
+                        }
                         // 该方向归零后，亏损减仓进度随之重置。
                         if let Some(st) = band_state.get_mut(&sym.symbol) {
                             match pos_key.1 {
@@ -492,17 +514,42 @@ fn run_with_decider(
                     fees_paid += fee;
                     cash -= fee;
                     open_fills += 1;
-                    let opened_ms = close_ms;
+                    // BTP1 的止损靠“入场 K 线前一根=突破 K 线”反推：opened_ms 必须落在
+                    // 入场 K 线起点。传统撮合把 close_ms 记在 K 线收盘，这里单独校正。
+                    let opened_ms = if order.reason.replace('_', "").starts_with("btp1") {
+                        legacy_bar
+                            .as_ref()
+                            .map(|bar| bar.ts_ms)
+                            .unwrap_or_else(|| ts.div_euclid(BAR_MS) * BAR_MS)
+                    } else {
+                        close_ms
+                    };
+                    let order_leverage = if order.leverage.is_finite() && order.leverage > 0.0 {
+                        order.leverage
+                    } else {
+                        input
+                            .params
+                            .symbols
+                            .iter()
+                            .find(|s| s.symbol == sym.symbol)
+                            .map(|s| s.leverage)
+                            .unwrap_or(1.0)
+                            .max(1.0)
+                    };
                     let pos = positions.entry(pos_key.clone()).or_insert(SimPos {
                         side: order.side,
                         size: 0.0,
                         entry: price,
                         opened_ms,
+                        leverage: order_leverage,
                     });
                     let new_size = pos.size + order.size;
                     pos.entry = (pos.entry * pos.size + price * order.size) / new_size.max(1e-12);
                     pos.size = new_size;
                     pos.opened_ms = pos.opened_ms.min(opened_ms);
+                    if btp1_symbols.contains(sym.symbol.as_str()) {
+                        btp1_active.insert(sym.symbol.clone(), order.side);
+                    }
                     band_state
                         .entry(sym.symbol.clone())
                         .or_insert(BandRuntimeState {
@@ -556,10 +603,7 @@ fn run_with_decider(
             if legacy_bar.is_none() && sample_price.is_none() {
                 continue;
             }
-            let leverage = match input.params.symbols.iter().find(|s| &s.symbol == symbol) {
-                Some(s) => s.leverage,
-                None => continue,
-            };
+            let leverage = pos.leverage.max(1.0);
             let liq_price = match pos.side {
                 Side::Long => pos.entry * (1.0 - 1.0 / leverage),
                 Side::Short => pos.entry * (1.0 + 1.0 / leverage),
@@ -607,6 +651,10 @@ fn run_with_decider(
                 }));
                 close_fills += 1;
                 close_losses += 1;
+                if btp1_symbols.contains(symbol.as_str()) {
+                    btp1_last_exit.insert(symbol.clone(), liquidation_ms);
+                    btp1_active.remove(symbol);
+                }
                 liq_keys.push((symbol.clone(), pos.side));
             }
         }
@@ -682,7 +730,7 @@ fn run_with_decider(
                 size: o.size,
                 reduce_only: o.reduce_only,
                 reason: o.reason.clone(),
-                ts_ms: o.created_ms,
+                ts_ms: o.placed_ms,
             })
             .collect();
 
@@ -705,16 +753,8 @@ fn run_with_decider(
         // 可用保证金 = 权益 − 已占用保证金（持仓按开仓价、未成交开仓单按挂单价冻结），
         // 与实盘 availEq（已扣持仓与挂单冻结）口径一致；否则多币种会每轮重复用全部权益开仓。
         let mut used_margin = 0.0f64;
-        for ((symbol, _), pos) in positions.iter() {
-            let lev = input
-                .params
-                .symbols
-                .iter()
-                .find(|s| &s.symbol == symbol)
-                .map(|s| s.leverage)
-                .unwrap_or(100.0)
-                .max(1.0);
-            used_margin += pos.entry * pos.size / lev;
+        for ((_, _), pos) in positions.iter() {
+            used_margin += pos.entry * pos.size / pos.leverage.max(1.0);
         }
         for order in &pending {
             if order.reduce_only {
@@ -749,6 +789,18 @@ fn run_with_decider(
             engine_start_ms: 0,
             pos_mode: input.pos_mode.clone(),
             band_state: band_state.clone(),
+            btp1_state: btp1_symbols
+                .iter()
+                .map(|symbol| {
+                    (
+                        symbol.clone(),
+                        Btp1RuntimeState {
+                            last_exit_ms: *btp1_last_exit.get(symbol).unwrap_or(&0),
+                            active_side: btp1_active.get(symbol).copied(),
+                        },
+                    )
+                })
+                .collect(),
         };
 
         if ts % 900_000 == 0 {
@@ -853,7 +905,7 @@ fn run_with_decider(
                 size: o.size,
                 reduce_only: o.reduce_only,
                 reason: o.reason.clone(),
-                ts_ms: o.created_ms,
+                ts_ms: o.placed_ms,
             })
             .collect(),
     })
@@ -964,13 +1016,17 @@ fn apply_intent(
             } else {
                 now_ms - 2 * BAR_MS
             }
-        } else if (intent.order_type == "limit" || intent.order_type == "trigger")
-            && !intent.reduce_only
+        } else if intent.order_type == "limit"
+            || intent.order_type == "trigger"
+            || intent.order_type == "algo_sl"
         {
+            // 限价（含 reduce-only 止盈）与止损：从下一根 K 线开始参与撮合，
+            // created_ms 不能停在 now_ms，否则会因 `created_ms >= match_ms` 永远晚一根。
             now_ms - BAR_MS
         } else {
             now_ms
         },
+        placed_ms: now_ms,
     });
 }
 
@@ -1005,6 +1061,8 @@ mod tests {
                 lot_sz: 1.0,
                 min_sz: 1.0,
                 tick_sz: 0.01,
+                max_lever: 100.0,
+                mmr_tiers: vec![],
             },
         );
         BacktestInput {
@@ -1020,6 +1078,7 @@ mod tests {
                     group: "g".to_string(),
                     leverage: 10.0,
                     resistance_band: Some(crate::types::tests_support::params()),
+                    btp1: None,
                 }],
             },
             maker_fee: 0.0002,
@@ -1086,5 +1145,117 @@ mod tests {
         assert_eq!(out.close_fills, 0);
         assert_eq!(out.open_positions.len(), 1);
         assert_eq!(out.open_positions[0].side, Side::Long);
+    }
+
+    fn btp1_input() -> BacktestInput {
+        let symbol = "X".to_string();
+        let mut rows = Vec::new();
+        for i in 0..5i64 {
+            rows.push(Candle {
+                ts_ms: i * BAR_MS,
+                open: 99.8,
+                high: 100.0,
+                low: 99.6,
+                close: 99.9,
+                volume: 1.0,
+            });
+        }
+        // 突破 K 线（5m）。
+        rows.push(Candle {
+            ts_ms: 5 * BAR_MS,
+            open: 99.9,
+            high: 100.15,
+            low: 99.85,
+            close: 100.08,
+            volume: 1.0,
+        });
+        // 入场 K 线（6m）：限价买单可成交。
+        rows.push(Candle {
+            ts_ms: 6 * BAR_MS,
+            open: 100.10,
+            high: 100.20,
+            low: 100.00,
+            close: 100.15,
+            volume: 1.0,
+        });
+        // 7m 触及止盈 100.475。
+        rows.push(Candle {
+            ts_ms: 7 * BAR_MS,
+            open: 100.15,
+            high: 100.50,
+            low: 100.10,
+            close: 100.45,
+            volume: 1.0,
+        });
+        for i in 8..40i64 {
+            rows.push(Candle {
+                ts_ms: i * BAR_MS,
+                open: 100.30,
+                high: 100.35,
+                low: 100.25,
+                close: 100.30,
+                volume: 1.0,
+            });
+        }
+        let mut instruments = HashMap::new();
+        instruments.insert(
+            symbol.clone(),
+            InstrumentSpec {
+                ct_val: 1.0,
+                lot_sz: 1.0,
+                min_sz: 1.0,
+                tick_sz: 0.01,
+                max_lever: 100.0,
+                mmr_tiers: vec![crate::types::MmrTier {
+                    max_base: 1.0e9,
+                    mmr: 0.005,
+                    max_lever: 100.0,
+                }],
+            },
+        );
+        BacktestInput {
+            start_ms: 5 * BAR_MS,
+            end_ms: 30 * BAR_MS,
+            starting_balance_usdt: 10_000.0,
+            candles: HashMap::from([(symbol.clone(), rows)]),
+            price_samples: HashMap::new(),
+            instruments,
+            params: StrategySet {
+                symbols: vec![SymbolStrategy {
+                    symbol,
+                    group: "g".to_string(),
+                    leverage: 100.0,
+                    resistance_band: None,
+                    btp1: Some(crate::types::tests_support::btp1_params()),
+                }],
+            },
+            maker_fee: 0.0002,
+            taker_fee: 0.0005,
+            slippage_pct: 0.0,
+            pos_mode: None,
+        }
+    }
+
+    #[test]
+    fn btp1_enters_breakout_and_exits_on_take_profit() {
+        let out = run(&btp1_input()).expect("backtest run");
+        assert_eq!(out.open_fills, 1, "应只开一笔");
+        assert_eq!(out.close_fills, 1, "止盈应平仓");
+        assert_eq!(out.close_wins, 1);
+        let entry_px = out
+            .fills
+            .iter()
+            .find(|f| f["reduce_only"].as_bool() == Some(false))
+            .and_then(|f| f["price"].as_f64())
+            .expect("entry fill");
+        // 限价入场应优于突破 K 线收盘（100.08）。
+        assert!(entry_px < 100.08, "entry {entry_px}");
+        // 止盈 = 实际成交价 + 1.5 × (成交价 − 突破 K 线最低 99.85)。
+        let expected_tp = entry_px + 1.5 * (entry_px - 99.85);
+        assert!(out
+            .fills
+            .iter()
+            .any(|f| f["reduce_only"].as_bool() == Some(true)
+                && (f["price"].as_f64().unwrap_or(0.0) - expected_tp).abs() < 1e-6));
     }
 }

@@ -195,11 +195,49 @@ class ResistanceBandConfig(BaseModel):
         return self
 
 
+class Btp1Config(BaseModel):
+    """BTP1 1m 箱体突破剥头皮参数；可选。字段与 Rust `Btp1Params` 一一对应。
+
+    与 `resistance_band` 同一分组互斥（见 CoinGroup 校验）。
+    """
+
+    enabled: bool = False
+    # 箱体 = 5 分钟整点开始连续 5 根 1m；监控最多 5 根。
+    box_bars: int = Field(default=5, ge=5, le=5)
+    monitor_bars: int = Field(default=5, ge=5, le=5)
+    rr: float = Field(default=1.5, gt=0)
+    # 单笔保证金 = 可用权益 × margin_frac。
+    margin_frac: float = Field(default=0.30, gt=0, le=1)
+    leverage_min: float = Field(default=50.0, ge=1)
+    leverage_max: float = Field(default=100.0, ge=1)
+    # 止损之外预留的缓冲（价格比例）：覆盖手续费/资金费/标记价偏差。
+    buffer_pct: float = Field(default=0.001, ge=0)
+    # 限价入场相对现价的让步（bps，正数=更优价格）。
+    entry_offset_bps: float = Field(default=1.0, ge=0)
+    # 入场限价单存活时间；超时撤单，等下一个 5 分钟块。
+    entry_ttl_ms: int = Field(default=60000, ge=1000)
+    max_gross_margin_frac: float = Field(default=1.0, ge=0, le=10)
+    min_box_pct: float = Field(default=0.0, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _check_btp1(self) -> "Btp1Config":
+        if self.leverage_min > self.leverage_max:
+            raise ValueError("leverage_min 不能大于 leverage_max")
+        return self
+
+
 class CoinGroup(BaseModel):
     description: str = ""
     symbols: list[str] = Field(min_length=1)
     leverage: float = Field(default=1, ge=1)
     resistance_band: ResistanceBandConfig | None = None
+    btp1: Btp1Config | None = None
+
+    @model_validator(mode="after")
+    def _one_strategy_per_group(self) -> "CoinGroup":
+        if self.resistance_band is not None and self.btp1 is not None:
+            raise ValueError("同一分组不能同时配置 resistance_band 与 btp1")
+        return self
 
 
 class BacktestConfig(BaseModel):
@@ -256,7 +294,7 @@ class Config(BaseModel):
     def strategy_set(self, symbols: list[str]) -> dict:
         """构建 Rust `StateSnapshot.params`（StrategySet）。
 
-        当前无策略字段；只透传 symbol / group / leverage。
+        透传 symbol / group / leverage 与分组上的策略参数（阻力带或 BTP1）。
         """
         out: list[dict] = []
         for symbol in symbols:
@@ -272,6 +310,9 @@ class Config(BaseModel):
                         group.resistance_band.model_dump()
                         if group.resistance_band is not None
                         else None
+                    ),
+                    "btp1": (
+                        group.btp1.model_dump() if group.btp1 is not None else None
                     ),
                 }
             )

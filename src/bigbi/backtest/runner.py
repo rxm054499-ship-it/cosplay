@@ -113,15 +113,67 @@ def _load_instruments(cfg: Config, symbols: list[str]) -> dict[str, dict]:
         insts = load_instruments(symbols, cfg.live.proxy, demo=cfg.live.demo)
     except InstrumentError as e:
         raise BacktestError(f"合约规格不可用: {e}") from e
+    tiers = _load_mmr_tiers(cfg, symbols, insts)
     return {
         sym: {
             "ct_val": float(inst.ct_val),
             "lot_sz": float(inst.lot_sz),
             "min_sz": float(inst.min_sz),
             "tick_sz": float(inst.tick_sz),
+            "max_lever": float(inst.max_lever),
+            "mmr_tiers": tiers.get(sym, []),
         }
         for sym, inst in insts.items()
     }
+
+
+def _load_mmr_tiers(cfg: Config, symbols: list[str], insts: dict) -> dict[str, list[dict]]:
+    """BTP1 需要的仓位档位：取不到即回测失败（fail closed，绝不猜默认 MMR）。"""
+    from decimal import Decimal
+
+    from bigbi.okx_rest import fetch_position_tiers
+
+    out: dict[str, list[dict]] = {}
+    for symbol in symbols:
+        group = cfg.group_of(symbol)
+        if group is None or group.btp1 is None or not group.btp1.enabled:
+            continue
+        inst = insts.get(symbol)
+        if inst is None:
+            continue
+        try:
+            rows = fetch_position_tiers(
+                symbol,
+                cfg.live.margin_mode,
+                cfg.live.proxy,
+                demo=cfg.live.demo,
+            )
+        except Exception as e:  # noqa: BLE001 - 档位不可用即失败
+            raise BacktestError(f"{symbol} 仓位档位不可用: {e}") from e
+        tiers: list[dict] = []
+        for row in rows:
+            try:
+                max_sz = Decimal(str(row["maxSz"]))
+                mmr = float(row["mmr"])
+                max_lever = float(row["maxLever"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not max_sz.is_finite() or max_sz <= 0:
+                continue
+            if not (mmr >= 0.0 and max_lever >= 1.0):
+                continue
+            tiers.append(
+                {
+                    "max_base": float(max_sz * inst.ct_val),
+                    "mmr": mmr,
+                    "max_lever": max_lever,
+                }
+            )
+        if not tiers:
+            raise BacktestError(f"{symbol} 仓位档位为空")
+        tiers.sort(key=lambda t: t["max_base"])
+        out[symbol] = tiers
+    return out
 
 
 def run(

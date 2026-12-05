@@ -4,6 +4,7 @@
 //! ACZ 已移除；当前无启用策略，新策略接入前不会产生任何委托。
 
 pub mod backtest;
+pub mod btp1;
 pub mod entry;
 pub mod features;
 pub mod ladder;

@@ -57,6 +57,11 @@ fn calc_symbol(
     out: &mut Vec<OrderIntent>,
     trace: &mut Vec<DecisionTrace>,
 ) {
+    // BTP1 与阻力带按币种互斥（配置层校验）：配置了 BTP1 就只走 BTP1。
+    if let Some(btp1) = &sym.btp1 {
+        crate::btp1::calc_symbol(snapshot, sym, btp1, out, trace);
+        return;
+    }
     let Some(p) = &sym.resistance_band else {
         return;
     };
@@ -1668,6 +1673,8 @@ mod tests {
                 lot_sz: 1.0,
                 min_sz: 1.0,
                 tick_sz: 0.1,
+                max_lever: 100.0,
+                mmr_tiers: vec![],
             },
         );
         let mut p = params();
@@ -1704,12 +1711,14 @@ mod tests {
                     group: "majors".to_string(),
                     leverage: 10.0,
                     resistance_band: Some(p),
+                    btp1: None,
                 }],
             },
             recent_fills: vec![],
             engine_start_ms: 0,
             pos_mode: None,
             band_state: Default::default(),
+            btp1_state: Default::default(),
         }
     }
 

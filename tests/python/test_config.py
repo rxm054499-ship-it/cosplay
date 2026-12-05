@@ -60,10 +60,11 @@ def test_strategy_set_matches_rust_contract():
     assert set(s) == {"symbols"}
     assert [x["symbol"] for x in s["symbols"]] == symbols
     for item in s["symbols"]:
-        assert set(item) == {"symbol", "group", "leverage", "resistance_band"}
+        assert set(item) == {"symbol", "group", "leverage", "resistance_band", "btp1"}
         assert item["group"] == cfg.group_name_of(item["symbol"])
         assert item["leverage"] == cfg.group_of(item["symbol"]).leverage
         assert item["resistance_band"] is None
+        assert item["btp1"] is None
 
 
 def test_strategy_set_includes_resistance_band_when_configured(tmp_path):
@@ -77,3 +78,27 @@ def test_strategy_set_includes_resistance_band_when_configured(tmp_path):
     assert rb["enabled"] is True
     assert rb["anchor_mode"] == "extreme"
     assert rb["rung_count"] == 4
+
+
+def test_strategy_set_includes_btp1_when_configured(tmp_path):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["coin_groups"]["majors"]["btp1"] = {"enabled": True}
+    p = tmp_path / "okx_demo_main.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    cfg = load_config(p)
+    bt = cfg.strategy_set(["BTC-USDT-SWAP"])["symbols"][0]["btp1"]
+    assert bt["enabled"] is True
+    assert bt["rr"] == 1.5
+    assert bt["margin_frac"] == 0.30
+    assert bt["leverage_min"] == 50
+    assert bt["leverage_max"] == 100
+
+
+def test_group_rejects_two_strategies(tmp_path):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["coin_groups"]["majors"]["resistance_band"] = {"enabled": True}
+    raw["coin_groups"]["majors"]["btp1"] = {"enabled": True}
+    p = tmp_path / "okx_demo_main.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="不能同时配置"):
+        load_config(p)

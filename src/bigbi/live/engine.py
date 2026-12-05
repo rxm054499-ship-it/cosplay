@@ -17,11 +17,12 @@ from bigbi.data.candles import cache_dir, get_bars, merge, save_cache, ts_to_str
 from bigbi.data.instruments import Instrument, contracts_to_base, load_instruments
 from bigbi.data.price_samples import SecondPriceStore
 from bigbi.live.band_state import BandStateStore
+from bigbi.live.btp1_state import Btp1StateStore
 from bigbi.live.executor import Executor, build_plan
 from bigbi.live.journal import Journal
 from bigbi.live.reconciler import ReconResult, reconcile
 from bigbi.log import Logger, fmt_price
-from bigbi.okx_rest import OkxRest, fetch_recent
+from bigbi.okx_rest import OkxRest, fetch_position_tiers, fetch_recent
 from bigbi.okx_ws import OkxWs
 from bigbi.proxy import ProxyError, check_proxy
 
@@ -80,6 +81,18 @@ class Engine:
         self._pos_mode = ""
         self._journal = Journal(self.log.base)
         self._band_state = BandStateStore(self.log.base)
+        self._btp1_state = Btp1StateStore(self.log.base)
+        self._btp1_symbols = [
+            symbol
+            for symbol in self.symbols
+            if (
+                (group := self.config.group_of(symbol)) is not None
+                and group.btp1 is not None
+                and group.btp1.enabled
+            )
+        ]
+        # 仓位档位（MMR / 最大杠杆）：BTP1 按信号自适应杠杆时使用；取不到即不入场。
+        self._mmr_tiers: dict[str, list[dict]] = {}
         self._executor: Executor | None = None
         # 本进程刚发出、交易所快照尚未回显的挂单：注入快照防止重复下单。
         self._local_orders: dict[str, dict] = {}
@@ -131,6 +144,7 @@ class Engine:
         )
         self._exclude_missing_instruments(instruments)
         self._instruments = instruments
+        self._load_mmr_tiers()
         self._pos_mode = rest.pos_mode()
         # 配置杠杆必须真实下发到交易所；不一致就拒绝启动，绝不"只用于计算"。
         self._apply_leverage(rest)
@@ -150,6 +164,52 @@ class Engine:
                 f"minSz={inst.min_sz} tickSz={inst.tick_sz} maxLever={inst.max_lever}",
             )
         return rest
+
+    def _load_mmr_tiers(self) -> None:
+        """拉取 BTP1 币种的仓位档位（MMR / 最大杠杆）。
+
+        取不到就留空：Rust 侧会按 fail closed 拒绝 BTP1 入场，绝不用猜的默认值。
+        """
+        for symbol in self._btp1_symbols:
+            inst = self._instruments.get(symbol)
+            if inst is None:
+                continue
+            try:
+                rows = fetch_position_tiers(
+                    symbol,
+                    self.live.margin_mode,
+                    self.live.proxy,
+                    demo=self.live.demo,
+                )
+            except Exception as e:  # noqa: BLE001 - I/O 失败按 fail closed 处理
+                self._mmr_tiers[symbol] = []
+                self.log.error(
+                    "boot", f"{symbol} 仓位档位读取失败，BTP1 将不入场: {e}"
+                )
+                continue
+            tiers: list[dict] = []
+            for row in rows:
+                try:
+                    max_sz = Decimal(str(row["maxSz"]))
+                    mmr = float(row["mmr"])
+                    max_lever = float(row["maxLever"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not max_sz.is_finite() or max_sz <= 0:
+                    continue
+                if not (mmr >= 0.0 and max_lever >= 1.0):
+                    continue
+                tiers.append(
+                    {
+                        "max_base": float(max_sz * inst.ct_val),
+                        "mmr": mmr,
+                        "max_lever": max_lever,
+                    }
+                )
+            tiers.sort(key=lambda t: t["max_base"])
+            if not tiers:
+                self.log.error("boot", f"{symbol} 仓位档位为空，BTP1 将不入场")
+            self._mmr_tiers[symbol] = tiers
 
     def _apply_leverage(self, rest: OkxRest) -> None:
         """逐币种下发配置杠杆并回读校验；任何不一致都拒绝启动（fail closed）。"""
@@ -195,7 +255,9 @@ class Engine:
 
     def _refresh_candles(self) -> None:
         now = time.monotonic()
-        if now - self._last_candle_refresh < self.live.candle_refresh_s:
+        # BTP1 的入场窗口只有突破后的 1 分钟，K 线刷新必须比默认 60s 更勤。
+        interval = min(self.live.candle_refresh_s, 10) if self._btp1_symbols else self.live.candle_refresh_s
+        if now - self._last_candle_refresh < interval:
             return
         self._last_candle_refresh = now
         now_ms = int(time.time() * 1000)
@@ -374,6 +436,8 @@ class Engine:
                 "lot_sz": float(inst.lot_sz),
                 "min_sz": float(inst.min_sz),
                 "tick_sz": float(inst.tick_sz),
+                "max_lever": float(inst.max_lever),
+                "mmr_tiers": self._mmr_tiers.get(symbol, []),
             }
             for symbol, inst in self._instruments.items()
         }
@@ -393,6 +457,7 @@ class Engine:
         ]
         now_ms = int(time.time() * 1000)
         self._band_state.sync(account.positions, self.symbols, now_ms)
+        self._btp1_state.sync(account.positions, self._btp1_symbols, now_ms)
         return {
             "timestamp_ms": now_ms,
             "balance_usdt": account.balance_usdt,
@@ -411,6 +476,7 @@ class Engine:
             "engine_start_ms": self._boot_ms,
             "pos_mode": self._pos_mode or None,
             "band_state": self._band_state.snapshot(),
+            "btp1_state": self._btp1_state.snapshot(),
         }
         
 

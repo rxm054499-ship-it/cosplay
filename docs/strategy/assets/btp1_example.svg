@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="760" viewBox="0 0 1220 760" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect width="1220" height="760" fill="#ffffff"/>
+  <text x="120" y="32" font-size="17" font-weight="700" fill="#0f172a">BTP1 多头示例：5 根成箱 → 收盘突破 → 下一根开盘入场 → 1.5R 止盈</text>
+  <text x="120" y="54" font-size="12" fill="#64748b">1 分钟 K 线；价格为虚构示例，仅用于说明规则，不代表真实行情</text>
+
+  <!-- 时间窗口底色 -->
+  <rect x="120" y="70" width="200" height="400" fill="#eff6ff" opacity="0.75"/>
+  <rect x="320" y="70" width="200" height="400" fill="#fffbeb" opacity="0.8"/>
+
+  <!-- 价格网格与刻度 -->
+  <g stroke="#eef2f7" stroke-width="1">
+    <line x1="120" y1="100.77" x2="780" y2="100.77"/>
+    <line x1="120" y1="162.31" x2="780" y2="162.31"/>
+    <line x1="120" y1="223.85" x2="780" y2="223.85"/>
+    <line x1="120" y1="285.38" x2="780" y2="285.38"/>
+    <line x1="120" y1="346.92" x2="780" y2="346.92"/>
+    <line x1="120" y1="408.46" x2="780" y2="408.46"/>
+  </g>
+  <g font-size="11" fill="#94a3b8" text-anchor="end">
+    <text x="112" y="104.77">100.60</text>
+    <text x="112" y="166.31">100.40</text>
+    <text x="112" y="227.85">100.20</text>
+    <text x="112" y="289.38">100.00</text>
+    <text x="112" y="350.92">99.80</text>
+    <text x="112" y="412.46">99.60</text>
+    <text x="112" y="474">99.40</text>
+  </g>
+
+  <!-- 时间分界 -->
+  <g stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4">
+    <line x1="120" y1="70" x2="120" y2="470"/>
+    <line x1="320" y1="70" x2="320" y2="470"/>
+    <line x1="520" y1="70" x2="520" y2="470"/>
+  </g>
+  <text x="220" y="88" font-size="11" fill="#2563eb" text-anchor="middle">箱体形成 · 5 根 1m</text>
+  <text x="420" y="88" font-size="11" fill="#b45309" text-anchor="middle">监控窗口 · 最多 5 根 1m</text>
+
+  <!-- 箱体矩形 -->
+  <rect x="120" y="285.38" width="200" height="123.08" fill="#bfdbfe" opacity="0.55" stroke="#60a5fa" stroke-width="1.5"/>
+
+  <!-- 箱体上下沿 -->
+  <g stroke="#2563eb" stroke-width="1.6" stroke-dasharray="6 4">
+    <line x1="120" y1="285.38" x2="520" y2="285.38"/>
+    <line x1="120" y1="408.46" x2="520" y2="408.46"/>
+  </g>
+  <text x="126" y="278" font-size="11" fill="#1d4ed8">上沿 100.00</text>
+  <text x="126" y="401" font-size="11" fill="#1d4ed8">下沿 99.60</text>
+
+  <!-- 入场 / 止损 / 止盈线 -->
+  <g stroke-width="1.5" stroke-dasharray="5 4">
+    <line x1="420" y1="254.62" x2="640" y2="254.62" stroke="#6b7280"/>
+    <line x1="420" y1="331.54" x2="640" y2="331.54" stroke="#dc2626"/>
+    <line x1="460" y1="139.23" x2="640" y2="139.23" stroke="#16a34a"/>
+  </g>
+  <text x="646" y="258" font-size="11" fill="#374151">入场 100.10</text>
+  <text x="646" y="335" font-size="11" fill="#dc2626">止损 99.85</text>
+  <text x="642" y="130" font-size="11" fill="#16a34a">止盈 100.475</text>
+
+  <!-- K 线：09:00 - 09:14 -->
+  <!-- 09:00 -->
+  <line x1="140" y1="300.77" x2="140" y2="377.69" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="132" y="316.15" width="16" height="30.77" fill="#16a34a" rx="1"/>
+  <!-- 09:01 -->
+  <line x1="180" y1="291.54" x2="180" y2="340.77" stroke="#dc2626" stroke-width="1.5"/>
+  <rect x="172" y="316.15" width="16" height="12.31" fill="#dc2626" rx="1"/>
+  <!-- 09:02 -->
+  <line x1="220" y1="300.77" x2="220" y2="408.46" stroke="#dc2626" stroke-width="1.5"/>
+  <rect x="212" y="328.46" width="16" height="49.23" fill="#dc2626" rx="1"/>
+  <!-- 09:03 -->
+  <line x1="260" y1="322.31" x2="260" y2="390" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="252" y="334.62" width="16" height="43.07" fill="#16a34a" rx="1"/>
+  <!-- 09:04 -->
+  <line x1="300" y1="285.38" x2="300" y2="353.08" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="292" y="297.69" width="16" height="36.93" fill="#16a34a" rx="1"/>
+  <!-- 09:05 -->
+  <line x1="340" y1="288.46" x2="340" y2="340.77" stroke="#dc2626" stroke-width="1.5"/>
+  <rect x="332" y="297.69" width="16" height="24.62" fill="#dc2626" rx="1"/>
+  <!-- 09:06 -->
+  <line x1="380" y1="294.62" x2="380" y2="346.92" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="372" y="310" width="16" height="12.31" fill="#16a34a" rx="1"/>
+  <!-- 09:07 突破 K 线 -->
+  <rect x="408" y="200" width="24" height="140" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 3" rx="3"/>
+  <line x1="420" y1="239.23" x2="420" y2="331.54" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="412" y="260.77" width="16" height="49.23" fill="#16a34a" rx="1"/>
+  <!-- 09:08 入场 K 线 -->
+  <line x1="460" y1="223.85" x2="460" y2="279.23" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="452" y="248.46" width="16" height="6.16" fill="#16a34a" rx="1"/>
+  <!-- 09:09 -->
+  <line x1="500" y1="193.08" x2="500" y2="270" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="492" y="208.46" width="16" height="40" fill="#16a34a" rx="1"/>
+  <!-- 09:10 -->
+  <line x1="540" y1="137.69" x2="540" y2="230" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="532" y="162.31" width="16" height="46.15" fill="#16a34a" rx="1"/>
+  <!-- 09:11 -->
+  <line x1="580" y1="131.54" x2="580" y2="193.08" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="572" y="146.92" width="16" height="15.39" fill="#16a34a" rx="1"/>
+  <!-- 09:12 -->
+  <line x1="620" y1="146.92" x2="620" y2="230" stroke="#dc2626" stroke-width="1.5"/>
+  <rect x="612" y="162.31" width="16" height="30.77" fill="#dc2626" rx="1"/>
+  <!-- 09:13 -->
+  <line x1="660" y1="162.31" x2="660" y2="217.69" stroke="#16a34a" stroke-width="1.5"/>
+  <rect x="652" y="177.69" width="16" height="15.39" fill="#16a34a" rx="1"/>
+  <!-- 09:14 -->
+  <line x1="700" y1="156.15" x2="700" y2="223.85" stroke="#dc2626" stroke-width="1.5"/>
+  <rect x="692" y="177.69" width="16" height="21.54" fill="#dc2626" rx="1"/>
+
+  <!-- 文字标注 -->
+  <text x="135" y="245" font-size="12" font-weight="600" fill="#1d4ed8">① 箱体 5 根</text>
+  <text x="335" y="450" font-size="12" font-weight="600" fill="#b45309">② 监控最多 5 根</text>
+  <text x="430" y="176" font-size="12" font-weight="600" fill="#15803d">③ 收盘突破</text>
+  <path d="M430,184 L420,254" stroke="#64748b" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <text x="470" y="312" font-size="12" font-weight="600" fill="#374151">④ 下一根开盘入场</text>
+  <path d="M480,302 L462,260" stroke="#64748b" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- R / 1.5R 标尺 -->
+  <g stroke="#dc2626" stroke-width="1.4">
+    <line x1="730" y1="254.62" x2="730" y2="331.54"/>
+    <line x1="725" y1="254.62" x2="735" y2="254.62"/>
+    <line x1="725" y1="331.54" x2="735" y2="331.54"/>
+  </g>
+  <text x="740" y="298" font-size="12" fill="#dc2626">R = 0.25</text>
+  <g stroke="#16a34a" stroke-width="1.4">
+    <line x1="765" y1="139.23" x2="765" y2="254.62"/>
+    <line x1="760" y1="139.23" x2="770" y2="139.23"/>
+    <line x1="760" y1="254.62" x2="770" y2="254.62"/>
+  </g>
+  <text x="775" y="202" font-size="12" fill="#16a34a">1.5R = 0.375</text>
+
+  <!-- 时间轴刻度 -->
+  <line x1="120" y1="470" x2="780" y2="470" stroke="#cbd5e1"/>
+  <g stroke="#cbd5e1">
+    <line x1="140" y1="470" x2="140" y2="476"/>
+    <line x1="340" y1="470" x2="340" y2="476"/>
+    <line x1="540" y1="470" x2="540" y2="476"/>
+    <line x1="700" y1="470" x2="700" y2="476"/>
+  </g>
+  <g font-size="11" fill="#64748b" text-anchor="middle">
+    <text x="140" y="492">09:00</text>
+    <text x="340" y="492">09:05</text>
+    <text x="540" y="492">09:10</text>
+    <text x="700" y="492">09:14</text>
+  </g>
+  <text x="780" y="492" font-size="11" fill="#94a3b8" text-anchor="end">1m</text>
+
+  <!-- 图例面板 -->
+  <rect x="870" y="70" width="330" height="350" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="890" y="98" font-size="14" font-weight="700" fill="#0f172a">多头示例（空头完全镜像）</text>
+  <g font-size="12.5" fill="#334155">
+    <text x="890" y="132">① 箱体：09:00–09:04 五根</text>
+    <text x="890" y="156">　上沿 100.00 ｜ 下沿 99.60</text>
+    <text x="890" y="180">② 监控：09:05–09:09 最多五根</text>
+    <text x="890" y="204">　只认收盘价突破</text>
+    <text x="890" y="228">③ 突破：09:07 收盘 100.08</text>
+    <text x="890" y="252">　突破 K 线最低 99.85</text>
+    <text x="890" y="276">④ 入场：09:08 开盘 100.10</text>
+    <text x="890" y="300">⑤ 止损：99.85（突破 K 线低点）</text>
+    <text x="890" y="324">⑥ 止盈：100.475</text>
+    <text x="890" y="348">　= 100.10 + 1.5 × 0.25</text>
+    <text x="890" y="372">⑦ 平仓后：下一个 5 分钟整点</text>
+    <text x="890" y="396">　重新数 5 根（持仓不计数）</text>
+  </g>
+
+  <!-- 本次确认的修正 -->
+  <rect x="870" y="430" width="330" height="106" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="886" y="449" font-size="11.5" font-weight="700" fill="#9a3412">本次确认（示例 MMR = 0.50%）</text>
+  <text x="886" y="469" font-size="10.5" fill="#7c2d12">① 30% 可用权益作保证金</text>
+  <text x="886" y="487" font-size="10.5" fill="#7c2d12">② 杠杆 50–100x 自适应；50x 仍爆仓 → 不入场</text>
+  <text x="886" y="505" font-size="10.5" fill="#7c2d12">③ 开盘越过原止损 → 用突破前一根极值</text>
+  <text x="886" y="523" font-size="10.5" fill="#7c2d12">④ R=0.25% → 100x；R=0.8% → 约 71x</text>
+
+  <!-- 时间轴 -->
+  <line x1="120" y1="525" x2="1200" y2="525" stroke="#e2e8f0"/>
+  <text x="120" y="555" font-size="14" font-weight="700" fill="#0f172a">分支演示：监控 5 根仍未突破 → 用最新 5 根重画（时间块连续、不重叠）</text>
+
+  <rect x="120" y="580" width="210" height="72" rx="6" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="225" y="608" font-size="13" font-weight="700" fill="#1e3a8a" text-anchor="middle">箱体①</text>
+  <text x="225" y="630" font-size="11" fill="#1e3a8a" text-anchor="middle">09:00–09:04 · 5 根</text>
+
+  <rect x="340" y="580" width="210" height="72" rx="6" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="445" y="608" font-size="13" font-weight="700" fill="#92400e" text-anchor="middle">监控① · 最多 5 根</text>
+  <text x="445" y="630" font-size="11" fill="#92400e" text-anchor="middle">09:05–09:09 · 未突破</text>
+
+  <rect x="560" y="580" width="210" height="72" rx="6" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="665" y="608" font-size="13" font-weight="700" fill="#1e3a8a" text-anchor="middle">箱体②</text>
+  <text x="665" y="630" font-size="11" fill="#1e3a8a" text-anchor="middle">09:05–09:09 · 复用同 5 根</text>
+
+  <rect x="780" y="580" width="210" height="72" rx="6" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="885" y="608" font-size="13" font-weight="700" fill="#92400e" text-anchor="middle">监控② · 最多 5 根</text>
+  <text x="885" y="630" font-size="11" fill="#92400e" text-anchor="middle">09:10–09:14</text>
+
+  <text x="1020" y="625" font-size="24" fill="#94a3b8">…</text>
+
+  <text x="120" y="686" font-size="12" fill="#475569">关键：监控失败的那 5 根，直接成为下一个箱体；箱体时间块首尾相接，不会重叠，也不会空等。</text>
+  <text x="120" y="710" font-size="12" fill="#475569">持仓期间不数箱体；平仓后等到下一个 5 分钟整点，再从新的 5 根开始。</text>
+</svg>

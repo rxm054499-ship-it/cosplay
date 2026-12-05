@@ -15,21 +15,29 @@
     "log_level": "info"
   },
   "coin_groups": {
-    "majors": {
-      "description": "主流币",
+    "btp1": {
+      "description": "BTP1 1m 箱体突破剥头皮（原 majors/alt 分组已关闭）",
       "symbols": [
         "BTC-USDT-SWAP",
         "ETH-USDT-SWAP",
+        "XRP-USDT-SWAP",
         "SOL-USDT-SWAP"
       ],
-      "leverage": 100
-    },
-    "alt": {
-      "description": "山寨币",
-      "symbols": [
-        "XRP-USDT-SWAP"
-      ],
-      "leverage": 100
+      "leverage": 100,
+      "btp1": {
+        "enabled": true,
+        "box_bars": 5,
+        "monitor_bars": 5,
+        "rr": 1.5,
+        "margin_frac": 0.30,
+        "leverage_min": 50,
+        "leverage_max": 100,
+        "buffer_pct": 0.001,
+        "entry_offset_bps": 1.0,
+        "entry_ttl_ms": 60000,
+        "max_gross_margin_frac": 1.0,
+        "min_box_pct": 0.0
+      }
     }
   },
   "backtest": {

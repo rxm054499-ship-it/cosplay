@@ -88,6 +88,23 @@ pub struct InstrumentSpec {
     pub min_sz: f64,
     /// 价格最小变动。
     pub tick_sz: f64,
+    /// 交易所允许的最大杠杆；<=0 表示未知（BTP1 会 fail closed）。
+    #[serde(default)]
+    pub max_lever: f64,
+    /// 仓位档位（含维持保证金率）；空 = 未知（BTP1 会 fail closed）。
+    #[serde(default)]
+    pub mmr_tiers: Vec<MmrTier>,
+}
+
+/// 交易所仓位档位：按持仓量（基础币）分档给出 MMR 与最大杠杆。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MmrTier {
+    /// 该档覆盖的最大持仓量（基础币数量）；最后一档可用 f64::INFINITY。
+    pub max_base: f64,
+    /// 维持保证金率（小数，例如 0.005）。
+    pub mmr: f64,
+    /// 该档允许的最大杠杆。
+    pub max_lever: f64,
 }
 
 /// 最近的开仓成交（只含开仓，不含平仓）。
@@ -170,6 +187,20 @@ pub struct StateSnapshot {
     /// 阻力带运行态（Python journal 持久化）；缺失时 Rust fail closed。
     #[serde(default)]
     pub band_state: HashMap<String, BandRuntimeState>,
+    /// BTP1 运行态（Python 持久化）：只保存上次平仓时刻，用于平仓后对齐到下一个 5 分钟整点。
+    #[serde(default)]
+    pub btp1_state: HashMap<String, Btp1RuntimeState>,
+}
+
+/// BTP1 运行态：仅保存“上次平仓时刻”，决策其余部分全部由 K 线 + 交易所状态推导。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Btp1RuntimeState {
+    /// 上一次平仓时刻（毫秒）；0 = 从未持仓。平仓后必须等到它之后的第一个 5 分钟整点。
+    #[serde(default)]
+    pub last_exit_ms: i64,
+    /// 当前仓位是否属于 BTP1（Python 在开仓成交后写入，平仓后清空）。
+    #[serde(default)]
+    pub active_side: Option<Side>,
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +223,41 @@ pub struct SymbolStrategy {
     /// 结构上允许缺省，但一旦存在，内部字段必须完整（strict serde）。
     #[serde(default)]
     pub resistance_band: Option<ResistanceBandParams>,
+    /// BTP1 剥头皮策略参数；None = 未配置（等价于关闭）。
+    /// 与 resistance_band 同一币种互斥（配置层校验）。
+    #[serde(default)]
+    pub btp1: Option<Btp1Params>,
+}
+
+/// BTP1 1m 箱体突破剥头皮参数。
+///
+/// 时间箱固定按 5 分钟整点对齐：箱体 = 5 根 1m，突破只认收盘价，
+/// 下一根开盘限价入场，止损放在突破 K 线另一端，止盈 = 1.5R。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Btp1Params {
+    pub enabled: bool,
+    /// 箱体根数（5 根 1m = 一个 5 分钟块）。
+    pub box_bars: usize,
+    /// 箱体后最多监控的根数（5 根；用完即把监控块当作下一箱体）。
+    pub monitor_bars: usize,
+    /// 止盈盈亏比倍数（默认 1.5）。
+    pub rr: f64,
+    /// 单笔保证金占可用权益比例（默认 0.30）。
+    pub margin_frac: f64,
+    /// 自适应杠杆下限（低于它不入场）。
+    pub leverage_min: f64,
+    /// 自适应杠杆上限。
+    pub leverage_max: f64,
+    /// 止损之外预留的缓冲（价格比例，覆盖手续费/资金费/标记价偏差）。
+    pub buffer_pct: f64,
+    /// 限价入场相对现价的让步（bps，正数=更优价格）。
+    pub entry_offset_bps: f64,
+    /// 入场限价单存活时间（毫秒）；超时撤单，等下一个 5 分钟块。
+    pub entry_ttl_ms: i64,
+    /// 账户总保证金上限占可用权益比例。
+    pub max_gross_margin_frac: f64,
+    /// 箱体高度占现价的最小比例；低于该值视为无效箱体（0 = 仅排除高度为 0）。
+    pub min_box_pct: f64,
 }
 
 /// 阻力带策略参数（扁平结构，四层模块只读取各自需要的字段）。
@@ -389,7 +455,24 @@ pub struct OrderIntent {
 
 #[cfg(test)]
 pub mod tests_support {
-    use super::ResistanceBandParams;
+    use super::{Btp1Params, ResistanceBandParams};
+
+    pub fn btp1_params() -> Btp1Params {
+        Btp1Params {
+            enabled: true,
+            box_bars: 5,
+            monitor_bars: 5,
+            rr: 1.5,
+            margin_frac: 0.30,
+            leverage_min: 50.0,
+            leverage_max: 100.0,
+            buffer_pct: 0.001,
+            entry_offset_bps: 1.0,
+            entry_ttl_ms: 60_000,
+            max_gross_margin_frac: 1.0,
+            min_box_pct: 0.0,
+        }
+    }
 
     pub fn params() -> ResistanceBandParams {
         ResistanceBandParams {

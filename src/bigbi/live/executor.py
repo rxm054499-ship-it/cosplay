@@ -367,6 +367,48 @@ class Executor:
                 self._last_place_ms[key] = now_ms
                 continue
 
+            # BTP1 每个信号的自适应杠杆不同：下单前把该杠杆真实下发并回读校验。
+            # 这只是执行前置 I/O，不修改 Rust 产出的意图本身。
+            if (
+                not place.reduce_only
+                and place.order_type in ("limit", "market")
+                and reason.startswith("btp1_")
+            ):
+                try:
+                    lev = float(place.intent.get("leverage") or 0.0)
+                except (TypeError, ValueError):
+                    lev = 0.0
+                setter = getattr(self.rest, "set_leverage", None)
+                if lev > 0 and setter is not None:
+                    try:
+                        setter(
+                            place.symbol,
+                            lev,
+                            self.live.margin_mode,
+                            pos_mode=self.pos_mode,
+                        )
+                        reader = getattr(self.rest, "leverage_of", None)
+                        if reader is not None:
+                            got = reader(place.symbol, self.live.margin_mode)
+                            if not got or any(abs(float(v) - lev) > 1e-9 for v in got):
+                                raise ExecutorError(
+                                    f"{place.symbol} 杠杆未生效：期望 {lev:g}x，"
+                                    f"交易所返回 {got}"
+                                )
+                    except Exception as e:  # noqa: BLE001 - 前置 I/O 失败即不下单
+                        result.errors.append(f"leverage {place.symbol}: {e}")
+                        result.failed_events.append(
+                            {
+                                "symbol": place.symbol,
+                                "side": place.side,
+                                "error": str(e),
+                            }
+                        )
+                        self.log.error(
+                            "executor", f"BTP1 杠杆设置失败 {place.symbol}: {e}"
+                        )
+                        continue
+
             # long_short_mode 用 posSide 表达平仓，不再传 reduceOnly（OKX 语义）
             rest_reduce_only = place.reduce_only and self.pos_mode == "net_mode"
             try:
