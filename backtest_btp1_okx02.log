@@ -1,4 +1,0 @@
-﻿[37m14:05:53.026 | INFO  | boot       | bigbi backtest | account=okx_02 | symbols=['BTC-USDT-SWAP', 'ETH-USDT-SWAP', 'XRP-USDT-SWAP', 'SOL-USDT-SWAP'] | range=2026-09-01..2026-10-29[0m
-[37m14:05:53.712 | INFO  | market     | XRP-USDT-SWAP 回测缓存命中 84960 根[0m
-[37m14:05:53.714 | INFO  | market     | XRP-USDT-SWAP 加载完成 (84960 根, 0.7s)[0m
-[37m14:05:53.716 | INFO  | market     | XRP-USDT-SWAP 区间 2026-09-01 00:00 -> 2026-10-29 23:59 共 84960 根[0m

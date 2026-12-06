@@ -90,8 +90,24 @@ def test_strategy_set_includes_btp1_when_configured(tmp_path):
     assert bt["enabled"] is True
     assert bt["rr"] == 1.5
     assert bt["margin_frac"] == 0.30
+    assert bt["fixed_margin_usdt"] == 0.0
     assert bt["leverage_min"] == 50
     assert bt["leverage_max"] == 100
+    assert bt["be_trigger_r"] == 1.2
+    assert bt["be_buffer_bps"] == 12.0
+    assert bt["near_breakout_bps"] == 2.0
+    assert bt["near_min_body_frac"] == 0.5
+    assert bt["spin_trend_bars"] == 10
+    assert bt["spin_trend_move_pct"] == 0.5
+
+
+def test_btp1_rejects_breakeven_at_or_beyond_take_profit(tmp_path):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["coin_groups"]["majors"]["btp1"] = {"enabled": True, "be_trigger_r": 1.5}
+    p = tmp_path / "okx_demo_main.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="be_trigger_r"):
+        load_config(p)
 
 
 def test_group_rejects_two_strategies(tmp_path):

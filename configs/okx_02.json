@@ -30,13 +30,20 @@
         "monitor_bars": 5,
         "rr": 1.5,
         "margin_frac": 0.30,
+        "fixed_margin_usdt": 100.0,
         "leverage_min": 50,
         "leverage_max": 100,
         "buffer_pct": 0.001,
         "entry_offset_bps": 1.0,
         "entry_ttl_ms": 60000,
         "max_gross_margin_frac": 1.0,
-        "min_box_pct": 0.0
+        "min_box_pct": 0.0,
+        "be_trigger_r": 1.2,
+        "be_buffer_bps": 12.0,
+        "near_breakout_bps": 2.0,
+        "near_min_body_frac": 0.5,
+        "spin_trend_bars": 10,
+        "spin_trend_move_pct": 0.5
       }
     }
   },

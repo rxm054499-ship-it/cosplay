@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>bigbi 回测报告 2026-12-05 13:00 ~ 2026-12-05 14:35</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 24px 32px 40px; background: #f1f5f9;
+         color: #0f172a; font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 32px 0 12px; }
+  h3 { font-size: 14px; margin: 0 0 8px; }
+  .sub { color: #64748b; margin-bottom: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .stat, .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+                  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .stat { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+  .stat span { color: #64748b; font-size: 12px; }
+  .stat strong { font-size: 18px; }
+  .pos { color: #15803d; } .neg { color: #b91c1c; }
+  .card { padding: 14px 16px; margin-bottom: 14px; }
+  .chart { width: 100%; height: auto; display: block; }
+  .price { width: 100%; height: auto; display: block; }
+  .tf { margin: 0 0 10px; }
+  .tf-title { font-size: 12px; color: #475569; margin: 0 0 2px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .axis { font-size: 11px; fill: #64748b; }
+  .muted { color: #64748b; }
+  .legend { font-size: 12px; margin: 8px 0 0; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+  .dot.long { background: #16a34a; } .dot.short { background: #dc2626; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid #eef2f7; text-align: right; white-space: nowrap; }
+  th { background: #f8fafc; color: #475569; font-weight: 600; position: sticky; top: 0; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  .wide { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; display: table; }
+  .bars { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+  .bar { height: 8px; min-width: 2px; background: #3b82f6; border-radius: 4px; }
+  .note { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
+           padding: 12px 14px; color: #1e3a8a; margin: 16px 0; }
+  details { margin-top: 10px; } summary { cursor: pointer; color: #1d4ed8; }
+.layer-controls{display:flex;flex-wrap:wrap;gap:16px;margin:8px 0 16px;font-size:13px;color:#334155}
+.layer-controls label{display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
+</style>
+</head>
+<body>
+<h1>bigbi 回测可视化</h1>
+<div class="sub">2026-12-05 13:00 → 2026-12-05 14:35 ·
+     4 个币种 · 95 个决策 tick</div>
+<div class="note">说明：秒级样本模式为 legacy_5m；realtime_1s 使用真实逐秒成交，legacy_5m 是无秒级数据时的显式历史降级。回测结果由 Rust 决策与撮合产生，不代表实盘收益。</div>
+
+<div class="stats"><div class='stat'><span>初始权益</span><strong>10,000.00 USDT</strong></div><div class='stat'><span>期末权益</span><strong>12,496.60 USDT</strong></div><div class='stat'><span>净盈亏</span><strong>2,496.60 USDT (+24.97%)</strong></div><div class='stat'><span>最大回撤</span><strong>23.89%</strong></div><div class='stat'><span>成交</span><strong>43 笔（开 22 / 平 21）</strong></div><div class='stat'><span>胜率</span><strong>52.4%</strong></div><div class='stat'><span>手续费</span><strong>3,285.89 USDT</strong></div><div class='stat'><span>ticks</span><strong>95</strong></div></div>
+
+<h2>权益曲线</h2>
+<section class="card">
+  
+<svg viewBox="0 0 1060 300" class="chart" role="img" aria-label="权益曲线">
+  <rect x="64" y="16" width="920" height="244" fill="#f8fafc"/>
+  <path d="M64.00,234.39 L73.79,234.39 L83.57,234.39 L93.36,234.39 L103.15,234.39 L112.94,234.39 L122.72,234.39 L132.51,234.39 L142.30,220.64 L152.09,227.24 L161.87,238.26 L171.66,239.11 L181.45,229.76 L191.23,246.51 L201.02,246.93 L210.81,237.25 L220.60,221.83 L230.38,218.42 L240.17,209.89 L249.96,194.84 L259.74,191.49 L269.53,191.20 L279.32,169.05 L289.11,144.63 L298.89,167.06 L308.68,168.51 L318.47,171.57 L328.26,171.34 L338.04,166.68 L347.83,178.66 L357.62,203.46 L367.40,176.02 L377.19,160.35 L386.98,192.73 L396.77,210.38 L406.55,196.65 L416.34,193.92 L426.13,209.42 L435.91,181.38 L445.70,189.54 L455.49,167.05 L465.28,162.49 L475.06,141.12 L484.85,121.12 L494.64,108.79 L504.43,108.79 L514.21,108.79 L524.00,108.79 L533.79,108.79 L543.57,108.79 L553.36,108.79 L563.15,108.79 L572.94,91.19 L582.72,95.16 L592.51,85.52 L602.30,76.42 L612.09,76.42 L621.87,76.42 L631.66,76.42 L641.45,76.42 L651.23,76.42 L661.02,108.18 L670.81,120.80 L680.60,115.07 L690.38,117.58 L700.17,91.25 L709.96,59.12 L719.74,56.57 L729.53,45.34 L739.32,29.07 L749.11,29.07 L758.89,29.07 L768.68,29.07 L778.47,29.07 L788.26,29.07 L798.04,29.07 L807.83,29.07 L817.62,43.64 L827.40,47.41 L837.19,62.21 L846.98,62.21 L856.77,93.73 L866.55,114.56 L876.34,114.56 L886.13,114.56 L895.91,114.56 L905.70,114.56 L915.49,114.56 L925.28,114.56 L935.06,114.56 L944.85,114.56 L954.64,115.22 L964.43,131.58 L974.21,143.60 L984.00,154.54 L984.00,260.00 L64.00,260.00 Z" fill="url(#eqfill)" stroke="none"/>
+  <path d="M64.00,234.39 L73.79,234.39 L83.57,234.39 L93.36,234.39 L103.15,234.39 L112.94,234.39 L122.72,234.39 L132.51,234.39 L142.30,220.64 L152.09,227.24 L161.87,238.26 L171.66,239.11 L181.45,229.76 L191.23,246.51 L201.02,246.93 L210.81,237.25 L220.60,221.83 L230.38,218.42 L240.17,209.89 L249.96,194.84 L259.74,191.49 L269.53,191.20 L279.32,169.05 L289.11,144.63 L298.89,167.06 L308.68,168.51 L318.47,171.57 L328.26,171.34 L338.04,166.68 L347.83,178.66 L357.62,203.46 L367.40,176.02 L377.19,160.35 L386.98,192.73 L396.77,210.38 L406.55,196.65 L416.34,193.92 L426.13,209.42 L435.91,181.38 L445.70,189.54 L455.49,167.05 L465.28,162.49 L475.06,141.12 L484.85,121.12 L494.64,108.79 L504.43,108.79 L514.21,108.79 L524.00,108.79 L533.79,108.79 L543.57,108.79 L553.36,108.79 L563.15,108.79 L572.94,91.19 L582.72,95.16 L592.51,85.52 L602.30,76.42 L612.09,76.42 L621.87,76.42 L631.66,76.42 L641.45,76.42 L651.23,76.42 L661.02,108.18 L670.81,120.80 L680.60,115.07 L690.38,117.58 L700.17,91.25 L709.96,59.12 L719.74,56.57 L729.53,45.34 L739.32,29.07 L749.11,29.07 L758.89,29.07 L768.68,29.07 L778.47,29.07 L788.26,29.07 L798.04,29.07 L807.83,29.07 L817.62,43.64 L827.40,47.41 L837.19,62.21 L846.98,62.21 L856.77,93.73 L866.55,114.56 L876.34,114.56 L886.13,114.56 L895.91,114.56 L905.70,114.56 L915.49,114.56 L925.28,114.56 L935.06,114.56 L944.85,114.56 L954.64,115.22 L964.43,131.58 L974.21,143.60 L984.00,154.54" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+  <line x1="64" y1="234.39" x2="984" y2="234.39"
+        stroke="#94a3b8" stroke-dasharray="5 5"/>
+  <path d='M 142.3 224.6 L 138.7 217.8 L 145.9 217.8 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:09 BTC-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 152.1 231.2 L 148.5 224.4 L 155.7 224.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:10 ETH-USDT-SWAP 多 平仓 btp1_sl</title></path><path d='M 220.6 217.8 L 217.0 224.6 L 224.2 224.6 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:17 SOL-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 250.0 198.8 L 246.4 192.0 L 253.6 192.0 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:20 XRP-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 279.3 173.0 L 275.7 166.2 L 282.9 166.2 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:23 BTC-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 357.6 207.5 L 354.0 200.7 L 361.2 200.7 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:31 ETH-USDT-SWAP 多 平仓 btp1_sl</title></path><path d='M 396.8 206.4 L 393.2 213.2 L 400.4 213.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:35 SOL-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 455.5 163.1 L 451.9 169.9 L 459.1 169.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:41 XRP-USDT-SWAP 空 平仓 btp1_tp</title></path><path d='M 475.1 137.1 L 471.5 143.9 L 478.7 143.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:43 BTC-USDT-SWAP 空 平仓 btp1_tp</title></path><path d='M 494.6 104.8 L 491.0 111.6 L 498.2 111.6 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:45 ETH-USDT-SWAP 空 平仓 btp1_tp</title></path><path d='M 572.9 87.2 L 569.3 94.0 L 576.5 94.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:53 SOL-USDT-SWAP 空 平仓 btp1_tp</title></path><path d='M 592.5 81.5 L 588.9 88.3 L 596.1 88.3 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:55 XRP-USDT-SWAP 空 平仓 btp1_tp</title></path><path d='M 661.0 104.2 L 657.4 111.0 L 664.6 111.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:02 ETH-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 700.2 95.3 L 696.6 88.5 L 703.8 88.5 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:06 XRP-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 710.0 63.1 L 706.4 56.3 L 713.6 56.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:07 SOL-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 739.3 33.1 L 735.7 26.3 L 742.9 26.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:10 BTC-USDT-SWAP 多 平仓 btp1_tp</title></path><path d='M 837.2 66.2 L 833.6 59.4 L 840.8 59.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:20 SOL-USDT-SWAP 多 平仓 btp1_sl</title></path><path d='M 856.8 89.7 L 853.2 96.5 L 860.4 96.5 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 BTC-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 856.8 89.7 L 853.2 96.5 L 860.4 96.5 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 ETH-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 954.6 111.2 L 951.0 118.0 L 958.2 118.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:32 XRP-USDT-SWAP 空 平仓 btp1_sl</title></path><path d='M 974.2 139.6 L 970.6 146.4 L 977.8 146.4 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:34 ETH-USDT-SWAP 空 平仓 btp1_sl</title></path>
+  <text x="64" y="288" class="axis">2026-12-05 13:01</text>
+  <text x="984" y="288" class="axis" text-anchor="end">2026-12-05 14:35</text>
+  <text x="992" y="26" class="axis">16,828.10</text>
+  <text x="992" y="260" class="axis">9,199.43</text>
+  <defs>
+    <linearGradient id="eqfill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+</svg>
+  <p class="muted legend">蓝线=组合权益；虚线=初始权益；圆点=平仓成交（悬停查看时间/币种/动作）。</p>
+</section>
+
+<h2>各币种价格与委托位置</h2>
+<div class="layer-controls">
+  <label><input type="checkbox" data-layer="layer-band" checked> 抵抗带</label>
+  <label><input type="checkbox" data-layer="layer-orders" checked> 委托带</label>
+  <label><input type="checkbox" data-layer="layer-extreme" checked> 极值轨</label>
+  <label><input type="checkbox" data-layer="layer-forecast" checked> 预测轨</label>
+  <label><input type="checkbox" data-layer="layer-fills" checked> 成交点</label>
+</div>
+<script>
+document.querySelectorAll('.layer-controls input[data-layer]').forEach(function (cb) {
+  cb.addEventListener('change', function () {
+    document.querySelectorAll('g.' + cb.dataset.layer).forEach(function (g) {
+      g.style.display = cb.checked ? '' : 'none';
+    });
+  });
+});
+</script>
+<div class="grid"><section class='card chart-card'><h3>BTC-USDT-SWAP</h3><div class='tf'><div class='tf-title'>15m</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="BTC-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-band">
+  <path d="" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
+  <path d="" fill="none" stroke="#16a34a" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#2563eb" stroke-width="1.0" stroke-opacity="0.8"/>
+  </g>
+  <g class="layer-extreme">
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  </g>
+  <g class="layer-forecast">
+  <path d="" fill="none" stroke="#16a34a" stroke-width="0.9" stroke-opacity="0.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="0.9" stroke-opacity="0.5"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='130.0' y1='71.6' x2='130.0' y2='215.0' stroke='#16a34a' stroke-width='0.8'/><rect x='89.1' y='154.5' width='81.8' height='43.8' fill='#16a34a'/><line x1='262.0' y1='29.6' x2='262.0' y2='169.8' stroke='#16a34a' stroke-width='0.8'/><rect x='221.1' y='76.4' width='81.8' height='78.1' fill='#16a34a'/><line x1='394.0' y1='76.2' x2='394.0' y2='223.8' stroke='#dc2626' stroke-width='0.8'/><rect x='353.1' y='76.4' width='81.8' height='143.3' fill='#dc2626'/><line x1='526.0' y1='183.7' x2='526.0' y2='290.4' stroke='#dc2626' stroke-width='0.8'/><rect x='485.1' y='219.7' width='81.8' height='39.6' fill='#dc2626'/><line x1='658.0' y1='133.5' x2='658.0' y2='277.3' stroke='#16a34a' stroke-width='0.8'/><rect x='617.1' y='156.1' width='81.8' height='103.2' fill='#16a34a'/><line x1='790.0' y1='85.4' x2='790.0' y2='182.8' stroke='#16a34a' stroke-width='0.8'/><rect x='749.1' y='138.3' width='81.8' height='17.7' fill='#16a34a'/><line x1='922.0' y1='112.2' x2='922.0' y2='175.0' stroke='#dc2626' stroke-width='0.8'/><rect x='881.1' y='138.3' width='81.8' height='24.0' fill='#dc2626'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 143.2 109.2 L 138.2 118.6 L 148.1 118.6 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:09 多 开仓 btp1_entry @44,884.4111 size=6.6838 reason=btp1_entry</title></path><path d='M 143.2 88.3 L 138.2 78.9 L 148.1 78.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:09 多 平仓 btp1_tp @45,017.4778 size=6.6838 reason=btp1_tp</title></path><path d='M 257.6 100.2 L 252.7 109.5 L 262.6 109.5 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:22 多 开仓 btp1_entry @44,922.0073 size=5.3227 reason=btp1_entry</title></path><path d='M 266.4 67.3 L 261.4 57.9 L 271.3 57.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:23 多 平仓 btp1_tp @45,105.0184 size=5.3227 reason=btp1_tp</title></path><path d='M 345.6 112.8 L 340.7 103.5 L 350.6 103.5 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:32 空 开仓 btp1_entry @44,915.1911 size=7.3253 reason=btp1_entry</title></path><path d='M 442.4 148.6 L 437.4 157.9 L 447.3 157.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:43 空 平仓 btp1_tp @44,720.4777 size=7.3253 reason=btp1_tp</title></path><path d='M 627.2 212.9 L 622.2 222.3 L 632.2 222.3 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:04 多 开仓 btp1_entry @44,452.2543 size=9.1456 reason=btp1_entry</title></path><path d='M 680.0 174.1 L 675.0 164.7 L 685.0 164.7 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:10 多 平仓 btp1_tp @44,659.9358 size=9.1456 reason=btp1_tp</title></path><path d='M 785.6 178.0 L 780.6 168.7 L 790.6 168.7 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:22 空 开仓 btp1_entry @44,643.6639 size=6.8226 reason=btp1_entry</title></path><path d='M 785.6 150.5 L 780.6 159.9 L 790.6 159.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 空 平仓 btp1_sl @44,712.2450 size=6.8226 reason=btp1_sl</title></path><path d='M 891.2 166.1 L 886.2 156.8 L 896.2 156.8 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:34 空 开仓 btp1_entry @44,693.1689 size=8.8702 reason=btp1_entry</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">45,304.0780</text>
+  <text x="8" y="306" class="axis">44,087.4220</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 14:45</text>
+</svg></div><div class='tf'><div class='tf-title'>1h</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="BTC-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-track">
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='295.0' y1='29.6' x2='295.0' y2='290.4' stroke='#dc2626' stroke-width='0.8'/><rect x='151.8' y='198.2' width='286.4' height='61.0' fill='#dc2626'/><line x1='757.0' y1='85.4' x2='757.0' y2='277.3' stroke='#16a34a' stroke-width='0.8'/><rect x='613.8' y='162.2' width='286.4' height='97.0' fill='#16a34a'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 133.3 109.2 L 128.4 118.6 L 138.2 118.6 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:09 多 开仓 btp1_entry @44,884.4111 size=6.6838 reason=btp1_entry</title></path><path d='M 133.3 88.3 L 128.4 78.9 L 138.2 78.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:09 多 平仓 btp1_tp @45,017.4778 size=6.6838 reason=btp1_tp</title></path><path d='M 233.4 100.2 L 228.4 109.5 L 238.3 109.5 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:22 多 开仓 btp1_entry @44,922.0073 size=5.3227 reason=btp1_entry</title></path><path d='M 241.1 67.3 L 236.2 57.9 L 246.1 57.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:23 多 平仓 btp1_tp @45,105.0184 size=5.3227 reason=btp1_tp</title></path><path d='M 310.4 112.8 L 305.4 103.5 L 315.3 103.5 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:32 空 开仓 btp1_entry @44,915.1911 size=7.3253 reason=btp1_entry</title></path><path d='M 395.1 148.6 L 390.2 157.9 L 400.1 157.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:43 空 平仓 btp1_tp @44,720.4777 size=7.3253 reason=btp1_tp</title></path><path d='M 556.8 212.9 L 551.8 222.3 L 561.8 222.3 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:04 多 开仓 btp1_entry @44,452.2543 size=9.1456 reason=btp1_entry</title></path><path d='M 603.0 174.1 L 598.0 164.7 L 608.0 164.7 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:10 多 平仓 btp1_tp @44,659.9358 size=9.1456 reason=btp1_tp</title></path><path d='M 695.4 178.0 L 690.4 168.7 L 700.4 168.7 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:22 空 开仓 btp1_entry @44,643.6639 size=6.8226 reason=btp1_entry</title></path><path d='M 695.4 150.5 L 690.4 159.9 L 700.4 159.9 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 空 平仓 btp1_sl @44,712.2450 size=6.8226 reason=btp1_sl</title></path><path d='M 787.8 166.1 L 782.8 156.8 L 792.8 156.8 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:34 空 开仓 btp1_entry @44,693.1689 size=8.8702 reason=btp1_entry</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">45,304.0780</text>
+  <text x="8" y="306" class="axis">44,087.4220</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 15:00</text>
+</svg></div><div class='tf'><div class='tf-title'>4h</div><p class='muted'>区间内 K 线不足。</p></div><div class='tf'><div class='tf-title'>1d</div><p class='muted'>区间内 K 线不足。</p></div><p class='muted legend'>无阻力带诊断数据。</p><p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后），每个面板只画该周期自己的轨道：15m 面板为结构带（红色实线=上轨·空头阻力，绿色实线=下轨·多头支撑，蓝色实线=EMA快慢均线中值（中枢），橙色细实线=极值轨，浅红/浅绿细实线=预测上/下轨）；1h 面板为紫色虚线=1h 摆动高低轨，4h 面板为橙色点划线=4h 摆动高低轨；绿色/红色短线=候选多头/空头档位；绿/红半透明色块=模型想象的多头/空头委托带（短线粗细=正态权重，不依赖是否成交），灰色虚线带=波动骤增暂停的逆势仓；<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 （实心=开仓/加仓，空心=平仓/减仓）。</p></section><section class='card chart-card'><h3>ETH-USDT-SWAP</h3><div class='tf'><div class='tf-title'>15m</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="ETH-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-band">
+  <path d="" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
+  <path d="" fill="none" stroke="#16a34a" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#2563eb" stroke-width="1.0" stroke-opacity="0.8"/>
+  </g>
+  <g class="layer-extreme">
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  </g>
+  <g class="layer-forecast">
+  <path d="" fill="none" stroke="#16a34a" stroke-width="0.9" stroke-opacity="0.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="0.9" stroke-opacity="0.5"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='130.0' y1='46.3' x2='130.0' y2='225.7' stroke='#16a34a' stroke-width='0.8'/><rect x='89.1' y='145.8' width='81.8' height='59.0' fill='#16a34a'/><line x1='262.0' y1='29.6' x2='262.0' y2='169.7' stroke='#16a34a' stroke-width='0.8'/><rect x='221.1' y='91.3' width='81.8' height='54.5' fill='#16a34a'/><line x1='394.0' y1='87.6' x2='394.0' y2='205.6' stroke='#dc2626' stroke-width='0.8'/><rect x='353.1' y='91.2' width='81.8' height='106.1' fill='#dc2626'/><line x1='526.0' y1='140.8' x2='526.0' y2='282.7' stroke='#dc2626' stroke-width='0.8'/><rect x='485.1' y='197.4' width='81.8' height='60.7' fill='#dc2626'/><line x1='658.0' y1='103.8' x2='658.0' y2='290.4' stroke='#16a34a' stroke-width='0.8'/><rect x='617.1' y='147.7' width='81.8' height='110.2' fill='#16a34a'/><line x1='790.0' y1='90.2' x2='790.0' y2='202.0' stroke='#16a34a' stroke-width='0.8'/><rect x='749.1' y='135.6' width='81.8' height='12.2' fill='#16a34a'/><line x1='922.0' y1='123.0' x2='922.0' y2='188.4' stroke='#dc2626' stroke-width='0.8'/><rect x='881.1' y='135.5' width='81.8' height='36.1' fill='#dc2626'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 152.0 83.8 L 147.1 93.1 L 156.9 93.1 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:10 多 开仓 btp1_entry @1,412.0088 size=94.1200 reason=btp1_entry</title></path><path d='M 152.0 122.7 L 147.1 113.4 L 156.9 113.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:10 多 平仓 btp1_sl @1,409.4149 size=94.1200 reason=btp1_sl</title></path><path d='M 248.8 72.1 L 243.9 81.4 L 253.8 81.4 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:21 多 开仓 btp1_entry @1,413.0987 size=238.5520 reason=btp1_entry</title></path><path d='M 336.8 124.2 L 331.9 114.9 L 341.8 114.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:31 多 平仓 btp1_sl @1,409.2750 size=238.5520 reason=btp1_sl</title></path><path d='M 451.2 161.4 L 446.2 152.1 L 456.1 152.1 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:44 空 开仓 btp1_entry @1,405.8206 size=275.6270 reason=btp1_entry</title></path><path d='M 460.0 195.9 L 455.1 205.3 L 464.9 205.3 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:45 空 平仓 btp1_tp @1,401.5914 size=275.6270 reason=btp1_tp</title></path><path d='M 609.6 287.4 L 604.6 278.0 L 614.6 278.0 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:02 空 开仓 btp1_entry @1,394.1194 size=321.4740 reason=btp1_entry</title></path><path d='M 609.6 240.4 L 604.6 249.8 L 614.6 249.8 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:02 空 平仓 btp1_sl @1,397.4584 size=321.4740 reason=btp1_sl</title></path><path d='M 785.6 189.5 L 780.6 180.2 L 790.6 180.2 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:22 空 开仓 btp1_entry @1,403.2103 size=328.8880 reason=btp1_entry</title></path><path d='M 785.6 157.8 L 780.6 167.2 L 790.6 167.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 空 平仓 btp1_sl @1,405.1322 size=328.8880 reason=btp1_sl</title></path><path d='M 891.2 165.9 L 886.2 156.6 L 896.2 156.6 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:34 空 开仓 btp1_entry @1,405.4005 size=282.0810 reason=btp1_entry</title></path><path d='M 891.2 138.9 L 886.2 148.2 L 896.2 148.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:34 空 平仓 btp1_sl @1,406.8931 size=282.0810 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">1,419.0032</text>
+  <text x="8" y="306" class="axis">1,391.8768</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 14:45</text>
+</svg></div><div class='tf'><div class='tf-title'>1h</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="ETH-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-track">
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='295.0' y1='29.6' x2='295.0' y2='282.7' stroke='#dc2626' stroke-width='0.8'/><rect x='151.8' y='204.8' width='286.4' height='53.3' fill='#dc2626'/><line x1='757.0' y1='90.2' x2='757.0' y2='290.4' stroke='#16a34a' stroke-width='0.8'/><rect x='613.8' y='171.5' width='286.4' height='86.4' fill='#16a34a'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 141.0 83.8 L 136.1 93.1 L 145.9 93.1 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:10 多 开仓 btp1_entry @1,412.0088 size=94.1200 reason=btp1_entry</title></path><path d='M 141.0 122.7 L 136.1 113.4 L 145.9 113.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:10 多 平仓 btp1_sl @1,409.4149 size=94.1200 reason=btp1_sl</title></path><path d='M 225.7 72.1 L 220.8 81.4 L 230.6 81.4 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:21 多 开仓 btp1_entry @1,413.0987 size=238.5520 reason=btp1_entry</title></path><path d='M 302.7 124.2 L 297.8 114.9 L 307.7 114.9 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:31 多 平仓 btp1_sl @1,409.2750 size=238.5520 reason=btp1_sl</title></path><path d='M 402.8 161.4 L 397.8 152.1 L 407.7 152.1 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:44 空 开仓 btp1_entry @1,405.8206 size=275.6270 reason=btp1_entry</title></path><path d='M 410.5 195.9 L 405.6 205.3 L 415.4 205.3 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:45 空 平仓 btp1_tp @1,401.5914 size=275.6270 reason=btp1_tp</title></path><path d='M 541.4 287.4 L 536.5 278.0 L 546.4 278.0 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:02 空 开仓 btp1_entry @1,394.1194 size=321.4740 reason=btp1_entry</title></path><path d='M 541.4 240.4 L 536.5 249.8 L 546.4 249.8 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:02 空 平仓 btp1_sl @1,397.4584 size=321.4740 reason=btp1_sl</title></path><path d='M 695.4 189.5 L 690.4 180.2 L 700.4 180.2 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:22 空 开仓 btp1_entry @1,403.2103 size=328.8880 reason=btp1_entry</title></path><path d='M 695.4 157.8 L 690.4 167.2 L 700.4 167.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:22 空 平仓 btp1_sl @1,405.1322 size=328.8880 reason=btp1_sl</title></path><path d='M 787.8 165.9 L 782.8 156.6 L 792.8 156.6 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:34 空 开仓 btp1_entry @1,405.4005 size=282.0810 reason=btp1_entry</title></path><path d='M 787.8 138.9 L 782.8 148.2 L 792.8 148.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:34 空 平仓 btp1_sl @1,406.8931 size=282.0810 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">1,419.0032</text>
+  <text x="8" y="306" class="axis">1,391.8768</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 15:00</text>
+</svg></div><div class='tf'><div class='tf-title'>4h</div><p class='muted'>区间内 K 线不足。</p></div><div class='tf'><div class='tf-title'>1d</div><p class='muted'>区间内 K 线不足。</p></div><p class='muted legend'>无阻力带诊断数据。</p><p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后），每个面板只画该周期自己的轨道：15m 面板为结构带（红色实线=上轨·空头阻力，绿色实线=下轨·多头支撑，蓝色实线=EMA快慢均线中值（中枢），橙色细实线=极值轨，浅红/浅绿细实线=预测上/下轨）；1h 面板为紫色虚线=1h 摆动高低轨，4h 面板为橙色点划线=4h 摆动高低轨；绿色/红色短线=候选多头/空头档位；绿/红半透明色块=模型想象的多头/空头委托带（短线粗细=正态权重，不依赖是否成交），灰色虚线带=波动骤增暂停的逆势仓；<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 （实心=开仓/加仓，空心=平仓/减仓）。</p></section><section class='card chart-card'><h3>XRP-USDT-SWAP</h3><div class='tf'><div class='tf-title'>15m</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="XRP-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-band">
+  <path d="" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
+  <path d="" fill="none" stroke="#16a34a" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#2563eb" stroke-width="1.0" stroke-opacity="0.8"/>
+  </g>
+  <g class="layer-extreme">
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  </g>
+  <g class="layer-forecast">
+  <path d="" fill="none" stroke="#16a34a" stroke-width="0.9" stroke-opacity="0.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="0.9" stroke-opacity="0.5"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='130.0' y1='130.2' x2='130.0' y2='274.5' stroke='#16a34a' stroke-width='0.8'/><rect x='89.1' y='169.9' width='81.8' height='86.0' fill='#16a34a'/><line x1='262.0' y1='29.6' x2='262.0' y2='176.5' stroke='#16a34a' stroke-width='0.8'/><rect x='221.1' y='83.9' width='81.8' height='86.0' fill='#16a34a'/><line x1='394.0' y1='81.3' x2='394.0' y2='245.4' stroke='#dc2626' stroke-width='0.8'/><rect x='353.1' y='83.9' width='81.8' height='153.5' fill='#dc2626'/><line x1='526.0' y1='181.8' x2='526.0' y2='290.4' stroke='#dc2626' stroke-width='0.8'/><rect x='485.1' y='237.4' width='81.8' height='15.9' fill='#dc2626'/><line x1='658.0' y1='124.9' x2='658.0' y2='279.8' stroke='#16a34a' stroke-width='0.8'/><rect x='617.1' y='138.2' width='81.8' height='116.5' fill='#16a34a'/><line x1='790.0' y1='60.1' x2='790.0' y2='147.4' stroke='#16a34a' stroke-width='0.8'/><rect x='749.1' y='107.7' width='81.8' height='29.1' fill='#16a34a'/><line x1='922.0' y1='94.5' x2='922.0' y2='130.2' stroke='#dc2626' stroke-width='0.8'/><rect x='881.1' y='109.0' width='81.8' height='10.6' fill='#dc2626'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 143.2 133.6 L 138.2 143.0 L 148.1 143.0 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:09 多 开仓 btp1_entry @0.7426 size=266,621.0000 reason=btp1_entry</title></path><path d='M 240.0 62.7 L 235.1 53.4 L 244.9 53.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:20 多 平仓 btp1_tp @0.7488 size=266,621.0000 reason=btp1_tp</title></path><path d='M 345.6 126.8 L 340.7 117.4 L 350.6 117.4 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:32 空 开仓 btp1_entry @0.7440 size=291,880.0000 reason=btp1_entry</title></path><path d='M 424.8 175.9 L 419.9 185.2 L 429.8 185.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:41 空 平仓 btp1_tp @0.7394 size=291,880.0000 reason=btp1_tp</title></path><path d='M 548.0 260.5 L 543.0 251.1 L 553.0 251.1 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:55 空 开仓 btp1_entry @0.7339 size=293,374.0000 reason=btp1_entry</title></path><path d='M 548.0 279.8 L 543.0 289.1 L 553.0 289.1 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:55 空 平仓 btp1_tp @0.7316 size=293,374.0000 reason=btp1_tp</title></path><path d='M 627.2 228.9 L 622.2 238.3 L 632.2 238.3 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:04 多 开仓 btp1_entry @0.7354 size=276,400.0000 reason=btp1_entry</title></path><path d='M 644.8 199.7 L 639.8 190.3 L 649.8 190.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:06 多 平仓 btp1_tp @0.7385 size=276,400.0000 reason=btp1_tp</title></path><path d='M 873.6 124.2 L 868.6 114.8 L 878.6 114.8 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:32 空 开仓 btp1_entry @0.7442 size=277,082.0000 reason=btp1_entry</title></path><path d='M 873.6 94.6 L 868.6 104.0 L 878.6 104.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:32 空 平仓 btp1_sl @0.7456 size=277,082.0000 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">0.7521</text>
+  <text x="8" y="306" class="axis">0.7300</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 14:45</text>
+</svg></div><div class='tf'><div class='tf-title'>1h</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="XRP-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-track">
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='295.0' y1='29.6' x2='295.0' y2='290.4' stroke='#16a34a' stroke-width='0.8'/><rect x='151.8' y='253.3' width='286.4' height='2.6' fill='#16a34a'/><line x1='757.0' y1='60.1' x2='757.0' y2='279.8' stroke='#16a34a' stroke-width='0.8'/><rect x='613.8' y='119.6' width='286.4' height='135.0' fill='#16a34a'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 133.3 133.6 L 128.4 143.0 L 138.2 143.0 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:09 多 开仓 btp1_entry @0.7426 size=266,621.0000 reason=btp1_entry</title></path><path d='M 218.0 62.7 L 213.1 53.4 L 222.9 53.4 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:20 多 平仓 btp1_tp @0.7488 size=266,621.0000 reason=btp1_tp</title></path><path d='M 310.4 126.8 L 305.4 117.4 L 315.3 117.4 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:32 空 开仓 btp1_entry @0.7440 size=291,880.0000 reason=btp1_entry</title></path><path d='M 379.7 175.9 L 374.8 185.2 L 384.6 185.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:41 空 平仓 btp1_tp @0.7394 size=291,880.0000 reason=btp1_tp</title></path><path d='M 487.5 260.5 L 482.6 251.1 L 492.4 251.1 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:55 空 开仓 btp1_entry @0.7339 size=293,374.0000 reason=btp1_entry</title></path><path d='M 487.5 279.8 L 482.6 289.1 L 492.4 289.1 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:55 空 平仓 btp1_tp @0.7316 size=293,374.0000 reason=btp1_tp</title></path><path d='M 556.8 228.9 L 551.8 238.3 L 561.8 238.3 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:04 多 开仓 btp1_entry @0.7354 size=276,400.0000 reason=btp1_entry</title></path><path d='M 572.2 199.7 L 567.2 190.3 L 577.2 190.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:06 多 平仓 btp1_tp @0.7385 size=276,400.0000 reason=btp1_tp</title></path><path d='M 772.4 124.2 L 767.5 114.8 L 777.4 114.8 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:32 空 开仓 btp1_entry @0.7442 size=277,082.0000 reason=btp1_entry</title></path><path d='M 772.4 94.6 L 767.5 104.0 L 777.4 104.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:32 空 平仓 btp1_sl @0.7456 size=277,082.0000 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">0.7521</text>
+  <text x="8" y="306" class="axis">0.7300</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 15:00</text>
+</svg></div><div class='tf'><div class='tf-title'>4h</div><p class='muted'>区间内 K 线不足。</p></div><div class='tf'><div class='tf-title'>1d</div><p class='muted'>区间内 K 线不足。</p></div><p class='muted legend'>无阻力带诊断数据。</p><p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后），每个面板只画该周期自己的轨道：15m 面板为结构带（红色实线=上轨·空头阻力，绿色实线=下轨·多头支撑，蓝色实线=EMA快慢均线中值（中枢），橙色细实线=极值轨，浅红/浅绿细实线=预测上/下轨）；1h 面板为紫色虚线=1h 摆动高低轨，4h 面板为橙色点划线=4h 摆动高低轨；绿色/红色短线=候选多头/空头档位；绿/红半透明色块=模型想象的多头/空头委托带（短线粗细=正态权重，不依赖是否成交），灰色虚线带=波动骤增暂停的逆势仓；<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 （实心=开仓/加仓，空心=平仓/减仓）。</p></section><section class='card chart-card'><h3>SOL-USDT-SWAP</h3><div class='tf'><div class='tf-title'>15m</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="SOL-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-band">
+  <path d="" fill="#dbeafe" fill-opacity="0.55" stroke="none"/>
+  <path d="" fill="none" stroke="#16a34a" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="1.5"/>
+  <path d="" fill="none" stroke="#2563eb" stroke-width="1.0" stroke-opacity="0.8"/>
+  </g>
+  <g class="layer-extreme">
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  <path d="" fill="none" stroke="#f59e0b" stroke-width="0.9" stroke-opacity="0.85"/>
+  </g>
+  <g class="layer-forecast">
+  <path d="" fill="none" stroke="#16a34a" stroke-width="0.9" stroke-opacity="0.5"/>
+  <path d="" fill="none" stroke="#dc2626" stroke-width="0.9" stroke-opacity="0.5"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='130.0' y1='114.4' x2='130.0' y2='275.5' stroke='#16a34a' stroke-width='0.8'/><rect x='89.1' y='205.6' width='81.8' height='59.3' fill='#16a34a'/><line x1='262.0' y1='65.7' x2='262.0' y2='226.8' stroke='#16a34a' stroke-width='0.8'/><rect x='221.1' y='120.8' width='81.8' height='86.9' fill='#16a34a'/><line x1='394.0' y1='110.2' x2='394.0' y2='203.5' stroke='#dc2626' stroke-width='0.8'/><rect x='353.1' y='122.9' width='81.8' height='67.8' fill='#dc2626'/><line x1='526.0' y1='142.0' x2='526.0' y2='290.4' stroke='#dc2626' stroke-width='0.8'/><rect x='485.1' y='188.6' width='81.8' height='59.3' fill='#dc2626'/><line x1='658.0' y1='105.9' x2='658.0' y2='277.6' stroke='#16a34a' stroke-width='0.8'/><rect x='617.1' y='114.4' width='81.8' height='133.5' fill='#16a34a'/><line x1='790.0' y1='29.6' x2='790.0' y2='154.7' stroke='#16a34a' stroke-width='0.8'/><rect x='749.1' y='105.9' width='81.8' height='8.5' fill='#16a34a'/><line x1='922.0' y1='89.0' x2='922.0' y2='158.9' stroke='#dc2626' stroke-width='0.8'/><rect x='881.1' y='108.1' width='81.8' height='38.2' fill='#dc2626'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 178.4 218.3 L 173.5 209.0 L 183.3 209.0 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:13 空 开仓 btp1_entry @57.1757 size=3,595.4800 reason=btp1_entry</title></path><path d='M 213.6 170.7 L 208.7 180.0 L 218.5 180.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:17 空 平仓 btp1_sl @57.3487 size=3,595.4800 reason=btp1_sl</title></path><path d='M 354.4 156.9 L 349.4 147.5 L 359.3 147.5 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:33 空 开仓 btp1_entry @57.4657 size=2,738.0600 reason=btp1_entry</title></path><path d='M 372.0 109.2 L 367.1 118.5 L 376.9 118.5 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:35 空 平仓 btp1_sl @57.6388 size=2,738.0600 reason=btp1_sl</title></path><path d='M 530.4 199.3 L 525.4 189.9 L 535.4 189.9 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:53 空 开仓 btp1_entry @57.2657 size=4,815.3500 reason=btp1_entry</title></path><path d='M 530.4 211.9 L 525.4 221.2 L 535.4 221.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:53 空 平仓 btp1_tp @57.1543 size=4,815.3500 reason=btp1_tp</title></path><path d='M 653.6 199.2 L 648.6 208.5 L 658.5 208.5 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:07 多 开仓 btp1_entry @57.2143 size=3,602.5100 reason=btp1_entry</title></path><path d='M 653.6 183.4 L 648.6 174.0 L 658.5 174.0 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:07 多 平仓 btp1_tp @57.3407 size=3,602.5100 reason=btp1_tp</title></path><path d='M 750.4 61.4 L 745.4 70.8 L 755.4 70.8 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:18 多 开仓 btp1_entry @57.8642 size=3,932.8800 reason=btp1_entry</title></path><path d='M 768.0 119.7 L 763.0 110.3 L 773.0 110.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:20 多 平仓 btp1_sl @57.6412 size=3,932.8800 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">58.1138</text>
+  <text x="8" y="306" class="axis">56.7362</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 14:45</text>
+</svg></div><div class='tf'><div class='tf-title'>1h</div>
+<svg viewBox="0 0 1060 340" class="price" role="img" aria-label="SOL-USDT-SWAP 价格与周期轨道">
+  <rect x="64" y="14" width="924" height="292" fill="#f8fafc"/>
+  <g class="layer-track">
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <path d="" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="6 4"/>
+  </g>
+  <g class="layer-orders"></g>
+  <line x1='295.0' y1='65.7' x2='295.0' y2='290.4' stroke='#16a34a' stroke-width='0.8'/><rect x='151.8' y='248.0' width='286.4' height='17.0' fill='#16a34a'/><line x1='757.0' y1='29.6' x2='757.0' y2='277.6' stroke='#16a34a' stroke-width='0.8'/><rect x='613.8' y='146.2' width='286.4' height='101.7' fill='#16a34a'/>
+  <g class="layer-orders"></g>
+  <g class="layer-fills"><path d='M 164.1 218.3 L 159.2 209.0 L 169.1 209.0 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:13 空 开仓 btp1_entry @57.1757 size=3,595.4800 reason=btp1_entry</title></path><path d='M 194.9 170.7 L 190.0 180.0 L 199.8 180.0 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:17 空 平仓 btp1_sl @57.3487 size=3,595.4800 reason=btp1_sl</title></path><path d='M 318.1 156.9 L 313.2 147.5 L 323.1 147.5 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:33 空 开仓 btp1_entry @57.4657 size=2,738.0600 reason=btp1_entry</title></path><path d='M 333.5 109.2 L 328.6 118.5 L 338.4 118.5 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:35 空 平仓 btp1_sl @57.6388 size=2,738.0600 reason=btp1_sl</title></path><path d='M 472.1 199.3 L 467.1 189.9 L 477.0 189.9 Z' fill='#dc2626' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 13:53 空 开仓 btp1_entry @57.2657 size=4,815.3500 reason=btp1_entry</title></path><path d='M 472.1 211.9 L 467.1 221.2 L 477.0 221.2 Z' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 13:53 空 平仓 btp1_tp @57.1543 size=4,815.3500 reason=btp1_tp</title></path><path d='M 579.9 199.2 L 574.9 208.5 L 584.9 208.5 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:07 多 开仓 btp1_entry @57.2143 size=3,602.5100 reason=btp1_entry</title></path><path d='M 579.9 183.4 L 574.9 174.0 L 584.9 174.0 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:07 多 平仓 btp1_tp @57.3407 size=3,602.5100 reason=btp1_tp</title></path><path d='M 664.6 61.4 L 659.6 70.8 L 669.6 70.8 Z' fill='#16a34a' stroke='#16a34a' stroke-width='1.4'><title>2026-12-05 14:18 多 开仓 btp1_entry @57.8642 size=3,932.8800 reason=btp1_entry</title></path><path d='M 680.0 119.7 L 675.0 110.3 L 685.0 110.3 Z' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'><title>2026-12-05 14:20 多 平仓 btp1_sl @57.6412 size=3,932.8800 reason=btp1_sl</title></path></g>
+  <g class="layer-band"></g>
+  <text x="8" y="24" class="axis">58.1138</text>
+  <text x="8" y="306" class="axis">56.7362</text>
+  <text x="64" y="332" class="axis">2026-12-05 13:00</text>
+  <text x="988" y="332" class="axis" text-anchor="end">2026-12-05 15:00</text>
+</svg></div><div class='tf'><div class='tf-title'>4h</div><p class='muted'>区间内 K 线不足。</p></div><div class='tf'><div class='tf-title'>1d</div><p class='muted'>区间内 K 线不足。</p></div><p class='muted legend'>无阻力带诊断数据。</p><p class='muted legend'>周期自上而下 15m / 1h / 4h / 1d（日图最后），每个面板只画该周期自己的轨道：15m 面板为结构带（红色实线=上轨·空头阻力，绿色实线=下轨·多头支撑，蓝色实线=EMA快慢均线中值（中枢），橙色细实线=极值轨，浅红/浅绿细实线=预测上/下轨）；1h 面板为紫色虚线=1h 摆动高低轨，4h 面板为橙色点划线=4h 摆动高低轨；绿色/红色短线=候选多头/空头档位；绿/红半透明色块=模型想象的多头/空头委托带（短线粗细=正态权重，不依赖是否成交），灰色虚线带=波动骤增暂停的逆势仓；<span class='dot long'></span>多头 <span class='dot short'></span>空头成交 （实心=开仓/加仓，空心=平仓/减仓）。</p></section></div>
+
+<h2>决策原因分析</h2>
+<section class="card">
+  <p class="muted">统计每个 tick、每个方向触发的原因码（按方向聚合）；用于判断哪些闸门/预算/方向锁在拦截委托。</p>
+  <table class='wide'><thead><tr><th>方向</th><th>原因（中文说明）</th><th>次数</th><th>占比</th><th></th></tr></thead><tbody><tr><td>—</td><td>btp1_entry</td><td>25</td><td>17.9%</td><td><div class='bar' style='width:17.9%'></div></td></tr><tr><td>—</td><td>btp1_manage_exits</td><td>24</td><td>17.1%</td><td><div class='bar' style='width:17.1%'></div></td></tr><tr><td>—</td><td>btp1_entry_window_missed</td><td>19</td><td>13.6%</td><td><div class='bar' style='width:13.6%'></div></td></tr><tr><td>空</td><td>btp1_entry</td><td>15</td><td>10.7%</td><td><div class='bar' style='width:10.7%'></div></td></tr><tr><td>空</td><td>btp1_sl</td><td>13</td><td>9.3%</td><td><div class='bar' style='width:9.3%'></div></td></tr><tr><td>空</td><td>btp1_tp</td><td>13</td><td>9.3%</td><td><div class='bar' style='width:9.3%'></div></td></tr><tr><td>多</td><td>btp1_entry</td><td>10</td><td>7.1%</td><td><div class='bar' style='width:7.1%'></div></td></tr><tr><td>多</td><td>btp1_sl</td><td>9</td><td>6.4%</td><td><div class='bar' style='width:6.4%'></div></td></tr><tr><td>多</td><td>btp1_tp</td><td>9</td><td>6.4%</td><td><div class='bar' style='width:6.4%'></div></td></tr><tr><td>—</td><td>btp1_entry_pending</td><td>3</td><td>2.1%</td><td><div class='bar' style='width:2.1%'></div></td></tr></tbody></table>
+</section>
+
+<h2>分币种表现</h2>
+<section class="card"><table class=''><thead><tr><th>币种</th><th>开仓笔数</th><th>平仓笔数</th><th>胜率</th><th>净盈亏(USDT)</th><th>手续费(USDT)</th></tr></thead><tbody><tr><td>BTC-USDT-SWAP</td><td>6</td><td>5</td><td>80.0%</td><td>4,313.38</td><td>803.0647</td></tr><tr><td>ETH-USDT-SWAP</td><td>6</td><td>6</td><td>16.7%</td><td>-3,082.92</td><td>1,398.5181</td></tr><tr><td>SOL-USDT-SWAP</td><td>5</td><td>5</td><td>40.0%</td><td>-1,372.69</td><td>606.1851</td></tr><tr><td>XRP-USDT-SWAP</td><td>5</td><td>5</td><td>80.0%</td><td>3,829.11</td><td>478.1194</td></tr></tbody></table></section>
+
+<h2>平仓原因盈亏</h2>
+<section class="card"><table class=''><thead><tr><th>平仓原因</th><th>笔数</th><th>净盈亏(USDT)</th></tr></thead><tbody><tr><td>btp1_tp</td><td>11</td><td>11,237.57</td></tr><tr><td>btp1_sl</td><td>10</td><td>-7,550.70</td></tr></tbody></table></section>
+
+<h2>开仓分档平均成交</h2>
+<section class="card">
+  <p class="muted legend">按实际成交逐档统计，名义成交额 = 数量 × 成交价；不做均分假设，最小/最大直接暴露档内差异。首仓=入场档位 l0。</p>
+  <p class='muted'>区间内没有可归类的开仓成交。</p>
+</section>
+
+<h2>平仓分档平均盈利</h2>
+<section class="card">
+  <p class="muted legend">按实际成交逐档统计止盈平仓；净盈利 = pnl − fee。不做均分假设。</p>
+  <p class='muted'>区间内没有止盈档位成交。</p>
+</section>
+
+<h2>多空并存状态统计</h2>
+<section class="card">
+  <p class="muted legend">按每根 15m 收盘采样一次：双双浮盈 = 多头入场价 &lt; 收盘 &lt; 空头入场价；双双浮亏反之；其余并存为一盈一亏。连续同状态合并为状态段，段内有任何加仓/平仓成交的段剔除（去重）。</p>
+  <p class='muted'>区间内没有可统计的多空并存状态段（或全部被成交打断）。</p>
+</section>
+
+
+<h2>期末挂单</h2>
+<section class="card"><table class=''><thead><tr><th>币种</th><th>方向</th><th>价格</th><th>数量</th><th>类型</th></tr></thead><tbody><tr><td>BTC-USDT-SWAP</td><td>空</td><td>44,746.2000</td><td>8.8702</td><td>平仓</td></tr><tr><td>BTC-USDT-SWAP</td><td>空</td><td>44,613.6222</td><td>8.8702</td><td>平仓</td></tr></tbody></table></section>
+
+<h2>期末持仓</h2>
+<section class="card">
+<table class=''><thead><tr><th>币种</th><th>方向</th><th>数量</th><th>均价</th></tr></thead><tbody><tr><td>BTC-USDT-SWAP</td><td>空</td><td>8.8702</td><td>44,693.1689</td></tr></tbody></table>
+</section>
+</body>
+</html>

@@ -244,6 +244,8 @@ pub struct Btp1Params {
     pub rr: f64,
     /// 单笔保证金占可用权益比例（默认 0.30）。
     pub margin_frac: f64,
+    /// 固定单笔保证金（USDT）；>0 时优先于 margin_frac（0 = 关闭）。
+    pub fixed_margin_usdt: f64,
     /// 自适应杠杆下限（低于它不入场）。
     pub leverage_min: f64,
     /// 自适应杠杆上限。
@@ -258,6 +260,18 @@ pub struct Btp1Params {
     pub max_gross_margin_frac: f64,
     /// 箱体高度占现价的最小比例；低于该值视为无效箱体（0 = 仅排除高度为 0）。
     pub min_box_pct: f64,
+    /// 浮盈达到多少 R 后把止损移到保本价（<=0 表示关闭）。
+    pub be_trigger_r: f64,
+    /// 保本止损相对入场价的缓冲（bps，覆盖双边手续费/滑点）。
+    pub be_buffer_bps: f64,
+    /// 近突破容差（bps）：收盘距箱体沿该范围内、且前序 K 线极值也接近时算突破（0 = 关闭）。
+    pub near_breakout_bps: f64,
+    /// 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
+    pub near_min_body_frac: f64,
+    /// 判断“此前明显涨/跌”的回看根数。
+    pub spin_trend_bars: usize,
+    /// 判断“此前明显涨/跌”的累计幅度（百分数，例如 0.5 = 0.5%）。
+    pub spin_trend_move_pct: f64,
 }
 
 /// 阻力带策略参数（扁平结构，四层模块只读取各自需要的字段）。
@@ -464,6 +478,7 @@ pub mod tests_support {
             monitor_bars: 5,
             rr: 1.5,
             margin_frac: 0.30,
+            fixed_margin_usdt: 0.0,
             leverage_min: 50.0,
             leverage_max: 100.0,
             buffer_pct: 0.001,
@@ -471,6 +486,12 @@ pub mod tests_support {
             entry_ttl_ms: 60_000,
             max_gross_margin_frac: 1.0,
             min_box_pct: 0.0,
+            be_trigger_r: 1.2,
+            be_buffer_bps: 12.0,
+            near_breakout_bps: 2.0,
+            near_min_body_frac: 0.5,
+            spin_trend_bars: 10,
+            spin_trend_move_pct: 0.5,
         }
     }
 

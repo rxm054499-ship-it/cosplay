@@ -208,6 +208,8 @@ class Btp1Config(BaseModel):
     rr: float = Field(default=1.5, gt=0)
     # 单笔保证金 = 可用权益 × margin_frac。
     margin_frac: float = Field(default=0.30, gt=0, le=1)
+    # 固定单笔保证金（USDT）；>0 时优先于 margin_frac（0 = 关闭）。
+    fixed_margin_usdt: float = Field(default=0.0, ge=0)
     leverage_min: float = Field(default=50.0, ge=1)
     leverage_max: float = Field(default=100.0, ge=1)
     # 止损之外预留的缓冲（价格比例）：覆盖手续费/资金费/标记价偏差。
@@ -218,11 +220,27 @@ class Btp1Config(BaseModel):
     entry_ttl_ms: int = Field(default=60000, ge=1000)
     max_gross_margin_frac: float = Field(default=1.0, ge=0, le=10)
     min_box_pct: float = Field(default=0.0, ge=0, le=1)
+    # 浮盈达到 be_trigger_r 后把止损移到保本价（<=0 关闭）。
+    be_trigger_r: float = Field(default=1.2, ge=0, le=10)
+    # 保本止损相对入场价的缓冲（bps，覆盖双边手续费/滑点）。
+    be_buffer_bps: float = Field(default=12.0, ge=0, le=500)
+    # 近突破容差（bps）：收盘距箱体沿该范围内、且前序 K 线极值也接近时算突破（0 关闭）。
+    near_breakout_bps: float = Field(default=2.0, ge=0, le=100)
+    # 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
+    near_min_body_frac: float = Field(default=0.5, ge=0, le=1)
+    # 判断“此前明显涨/跌”的回看根数。
+    spin_trend_bars: int = Field(default=10, ge=1, le=1440)
+    # 判断“此前明显涨/跌”的累计幅度（百分数）。
+    spin_trend_move_pct: float = Field(default=0.5, ge=0, le=100)
 
     @model_validator(mode="after")
     def _check_btp1(self) -> "Btp1Config":
         if self.leverage_min > self.leverage_max:
             raise ValueError("leverage_min 不能大于 leverage_max")
+        if self.be_trigger_r > 0 and self.be_trigger_r >= self.rr:
+            raise ValueError(
+                "be_trigger_r 必须小于 rr，否则保本永远不会先于止盈；关闭请写 0"
+            )
         return self
 
 

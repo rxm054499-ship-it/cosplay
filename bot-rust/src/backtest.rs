@@ -827,6 +827,148 @@ fn run_with_decider(
             }
             apply_intent(&intent, ts, &mut pending, &mut decision_counts, &mut orders);
         }
+
+        // 4.5) BTP1：入场当根 K 线内的止损/止盈撮合。
+        // BTP1 在新 K 线开盘入场；同一根 K 线内先触及止损的，按止损成交（保守）。
+        // 当前撮合要等到下一根 K 线才处理新挂的止损/止盈，会把风险拖后一根；
+        // 这里对“当根 K 线开仓”的 BTP1 持仓补一次同根撮合。
+        for sym in &input.params.symbols {
+            if !btp1_symbols.contains(&sym.symbol) {
+                continue;
+            }
+            let Some(sd) = data.get(&sym.symbol) else {
+                continue;
+            };
+            let Some(bar) = sd.bar_at(ts - BAR_MS) else {
+                continue;
+            };
+            for side in [Side::Long, Side::Short] {
+                let pos_key = (sym.symbol.clone(), side);
+                let (pos_entry, pos_size) = match positions.get(&pos_key) {
+                    Some(p) if p.opened_ms == bar.ts_ms => (p.entry, p.size),
+                    _ => continue,
+                };
+                if pos_size <= 0.0 {
+                    continue;
+                }
+                let sl_idx = pending.iter().position(|o| {
+                    o.symbol == sym.symbol
+                        && o.side == side
+                        && o.reduce_only
+                        && o.order_type == "algo_sl"
+                        && o.placed_ms == ts
+                });
+                let mut tp_idx = pending.iter().position(|o| {
+                    o.symbol == sym.symbol
+                        && o.side == side
+                        && o.reduce_only
+                        && o.order_type == "limit"
+                        && o.placed_ms == ts
+                });
+                // 只认 BTP1 的止盈单，避免误吃其它策略同向的 reduce-only limit。
+                if let Some(i) = tp_idx {
+                    if pending[i].reason != "btp1_tp" {
+                        tp_idx = None;
+                    }
+                }
+                let sl_hit = sl_idx
+                    .map(|i| match side {
+                        Side::Long => bar.low <= pending[i].price,
+                        Side::Short => bar.high >= pending[i].price,
+                    })
+                    .unwrap_or(false);
+                let tp_hit = tp_idx
+                    .map(|i| match side {
+                        Side::Long => bar.high >= pending[i].price,
+                        Side::Short => bar.low <= pending[i].price,
+                    })
+                    .unwrap_or(false);
+                let (idx, is_sl) = if sl_hit {
+                    (sl_idx.unwrap(), true)
+                } else if tp_hit {
+                    (tp_idx.unwrap(), false)
+                } else {
+                    continue;
+                };
+                let order = pending[idx].clone();
+                // 同根先止损：成交后把这一轮新挂的同向止盈/止损一并撤掉。
+                pending.retain(|o| {
+                    !(o.symbol == sym.symbol
+                        && o.side == side
+                        && o.reduce_only
+                        && o.placed_ms == ts
+                        && (o.order_type == "algo_sl" || o.order_type == "limit"))
+                });
+                let qty = order.size.min(pos_size);
+                if qty <= 0.0 {
+                    continue;
+                }
+                let buying = side == Side::Short;
+                let price = if is_sl {
+                    if buying {
+                        order.price * (1.0 + input.slippage_pct)
+                    } else {
+                        order.price * (1.0 - input.slippage_pct)
+                    }
+                } else {
+                    order.price
+                };
+                if !price.is_finite() || price <= 0.0 {
+                    continue;
+                }
+                let fee_rate = if is_sl {
+                    input.taker_fee
+                } else {
+                    input.maker_fee
+                };
+                let fee = price * qty * fee_rate;
+                fees_paid += fee;
+                cash -= fee;
+                let pnl = (price - pos_entry) * qty * side.as_dir();
+                realized += pnl;
+                cash += pnl;
+                if pnl > 0.0 {
+                    close_wins += 1;
+                } else {
+                    close_losses += 1;
+                }
+                close_fills += 1;
+                fills.push(json!({
+                    "ts_ms": bar.ts_ms + BAR_MS,
+                    "symbol": sym.symbol,
+                    "side": side.as_str(),
+                    "price": price,
+                    "size": qty,
+                    "fee": fee,
+                    "pnl": pnl,
+                    "reduce_only": true,
+                    "reason": order.reason,
+                    "leverage": order.leverage,
+                }));
+                let remaining = pos_size - qty;
+                if remaining <= 1e-12 {
+                    positions.remove(&pos_key);
+                    // 记录为「平仓所在 K 线的开盘时间」，保证下一箱体对齐到
+                    // 该 K 线所属 5 分钟块之后的整点，而不是再跳过一块。
+                    btp1_last_exit.insert(sym.symbol.clone(), bar.ts_ms);
+                    btp1_active.remove(&sym.symbol);
+                    if let Some(st) = band_state.get_mut(&sym.symbol) {
+                        match side {
+                            Side::Long => {
+                                st.loss_reduce_stage_long = 0;
+                                st.profit_take_stage_long = 0;
+                            }
+                            Side::Short => {
+                                st.loss_reduce_stage_short = 0;
+                                st.profit_take_stage_short = 0;
+                            }
+                        }
+                    }
+                } else if let Some(p) = positions.get_mut(&pos_key) {
+                    p.size = remaining;
+                }
+            }
+        }
     }
 
     // 期末未实现盈亏
