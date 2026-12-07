@@ -1003,6 +1003,7 @@ def render_html(out: dict, payload: dict) -> str:
     )
     note = (
         f"说明：秒级样本模式为 {_esc(out.get('entry_fast_mode', 'unknown'))}；"
+        f"开仓挂撤口径为 {_esc(out.get('entry_quote_mode', 'off'))}；"
         "realtime_1s 使用真实逐秒成交，legacy_5m 是无秒级数据时的显式历史降级。"
         "回测结果由 Rust 决策与撮合产生，不代表实盘收益。"
     )

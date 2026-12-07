@@ -75,6 +75,7 @@ class Plan:
 
 
 # 当前无策略；市价开仓一律拒绝，新策略如需 taker 入场必须显式登记 reason。
+_MARKET_ENTRY_REASONS = {"btp1predentry"}
 
 
 def _order_side(side: str, reduce_only: bool) -> str:
@@ -186,7 +187,9 @@ def _plan_intent(
     if order_type == "trigger" and reduce_only:
         raise ExecutorError(f"突破触发单只用于入场，不允许 reduce_only: {intent}")
     if order_type == "market" and not reduce_only:
-        raise ExecutorError(f"市价开仓未获策略许可: {intent}")
+        reason_key = "".join(ch for ch in str(intent.get("reason", "")) if ch.isalnum())
+        if reason_key not in _MARKET_ENTRY_REASONS:
+            raise ExecutorError(f"市价开仓未获策略许可: {intent}")
     inst = instruments.get(symbol)
     if inst is None:
         raise ExecutorError(f"{symbol} 缺少合约规格，拒绝下单（fail closed）")
@@ -526,6 +529,7 @@ class Executor:
                 "reason": reason,
                 "order_type": place.order_type,
                 "algo": is_algo or is_trigger,
+                "signals": place.intent.get("signals") or [],
             }
             self.journal.append(event)
             result.placed_events.append(event)

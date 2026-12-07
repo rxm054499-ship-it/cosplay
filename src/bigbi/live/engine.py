@@ -73,6 +73,7 @@ class Engine:
         # 最新一次 /account/balance 的账户权益（USDT），仅用于启动与状态展示。
         self._balance_usdt = 0.0
         self._last_intents = ""
+        self._last_trace: dict[str, tuple[str, ...]] = {}
         self._equity_peak = 0.0
         self._budget_base = 0.0
         self._daily_peak = 0.0       # 日内最高权益（UTC）
@@ -102,6 +103,7 @@ class Engine:
         self._last_ignored: list[str] = []
         # 最近开仓成交（用于「同一路径冷却 N 分钟」）：限频刷新，只保留最近一小时。
         self._recent_fills: list[dict] = []
+        self._btp1_seen_fills: set[str] = set()
         self._fills_refresh_ms = 0
         # 引擎启动时间戳（ms），Rust 用它判断"引擎重启后初始冷却"。
         self._boot_ms = int(time.time() * 1000)
@@ -405,7 +407,10 @@ class Engine:
             if symbol not in symbols:
                 continue
             ts_ms = int(row.get("fillTime") or 0)
-            if ts_ms < cutoff or not self._is_open_fill(row):
+            if ts_ms < cutoff:
+                continue
+            self._record_btp1_close_fill(row, symbol, ts_ms)
+            if not self._is_open_fill(row):
                 continue
             side = str(row.get("side", ""))
             try:
@@ -423,6 +428,28 @@ class Engine:
                 }
             )
         self._recent_fills = fills
+
+    def _record_btp1_close_fill(self, row: dict, symbol: str, ts_ms: int) -> None:
+        """从成交回报结算 BTP1 平仓：更新信号胜率，止盈时重置失败箱体锚点。"""
+        cl_ord_id = str(row.get("clOrdId") or "")
+        if not cl_ord_id.startswith("bigbibpt1"):
+            return
+        reason = cl_ord_id[5:]
+        if "entry" in reason:
+            return
+        try:
+            net_pnl = float(row.get("fillPnl") or 0.0)
+        except (TypeError, ValueError):
+            return
+        if net_pnl == 0.0:
+            return
+        fill_id = str(row.get("fillId") or "")
+        if not fill_id:
+            fill_id = f"{symbol}|{ts_ms}|{row.get('fillPx')}|{row.get('fillSz')}"
+        if fill_id in self._btp1_seen_fills:
+            return
+        self._btp1_seen_fills.add(fill_id)
+        self._btp1_state.record_close(symbol, net_pnl, reason, ts_ms)
 
     def _snapshot(self, account: ReconResult, samples: dict[str, list[dict]]) -> dict:
         tickers = [
@@ -670,6 +697,20 @@ class Engine:
             )
         return "无"
 
+    def _log_btp1_trace(self, rows: list[dict]) -> None:
+        """按币种记录决策原因，只在原因组合变化时落一条，便于对照 K 线排查。"""
+        grouped: dict[str, list[str]] = {}
+        for row in rows:
+            symbol = str(row.get("symbol") or "")
+            reason = str(row.get("reason") or "")
+            if symbol and reason:
+                grouped.setdefault(symbol, []).append(reason)
+        for symbol, reasons in grouped.items():
+            key = tuple(reasons)
+            if self._last_trace.get(symbol) != key:
+                self._last_trace[symbol] = key
+                self.log.info("btp1", f"{symbol} 决策: " + " | ".join(reasons))
+
     def _intent_briefs(self, payload: dict) -> dict[str, str]:
         """当前无策略诊断；返回空映射。"""
         return {}
@@ -727,7 +768,12 @@ class Engine:
         from bigbi import bigbi_rust
 
         payload = self._snapshot(account, samples)
-        intents = json.loads(bigbi_rust.calc_orders(json.dumps(payload)))
+        if self.live.btp1_trace_log:
+            traced = json.loads(bigbi_rust.calc_orders_traced(json.dumps(payload)))
+            intents = traced.get("orders") or []
+            self._log_btp1_trace(traced.get("trace") or [])
+        else:
+            intents = json.loads(bigbi_rust.calc_orders(json.dumps(payload)))
 
         # 日内回撤暂停期间：过滤掉所有新开仓意图（非 reduce_only 的 place）
         # cancel 和 reduce_only place（TP/SL）保留
@@ -777,6 +823,12 @@ class Engine:
                 "ts_ms": int(payload["timestamp_ms"]),
             }
             reason = str(event["reason"])
+            if (
+                not event["reduce_only"]
+                and reason.startswith("btp1")
+                and event.get("signals")
+            ):
+                self._btp1_state.record_entry(event["symbol"], event["signals"])
             guarded_reduce = bool(event["reduce_only"]) and reason.startswith(
                 ("band_soft_reduce", "band_closeall", "band_unlock", "band_lock_timeout")
             )

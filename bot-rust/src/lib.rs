@@ -31,15 +31,16 @@ fn calc_orders(snapshot_json: &str) -> PyResult<String> {
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))
 }
 
-/// Python 边界：与 calc_orders 同口径，但额外返回每个 symbol 未产生委托的原因 trace。
+/// Python 边界：与 calc_orders 同口径，额外返回 trace（orders + trace）。
 #[pyfunction]
 fn calc_orders_traced(snapshot_json: &str) -> PyResult<String> {
     let snapshot: types::StateSnapshot = serde_json::from_str(snapshot_json)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("invalid snapshot: {e}")))?;
     let mut trace = Vec::new();
-    let _intents = orchestrator::calc_orders_traced(&snapshot, &mut trace)
+    let intents = orchestrator::calc_orders_traced(&snapshot, &mut trace)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-    serde_json::to_string(&trace)
+    let payload = serde_json::json!({"orders": intents, "trace": trace});
+    serde_json::to_string(&payload)
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))
 }
 

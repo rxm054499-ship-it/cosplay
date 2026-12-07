@@ -11,8 +11,9 @@ use serde_json::json;
 
 use crate::orchestrator;
 use crate::types::{
-    BandRuntimeState, Btp1RuntimeState, Candle, DecisionTrace, FillRecord, InstrumentSpec,
-    OpenOrder, OrderIntent, Position, PriceSample, Side, StateSnapshot, StrategySet,
+    BandRuntimeState, Btp1RuntimeState, Btp1SignalStat, Candle, DecisionTrace, FillRecord,
+    InstrumentSpec, OpenOrder, OrderIntent, Position, PriceSample, Side, StateSnapshot,
+    StrategySet,
 };
 
 /// 决策可见的 1m K 线窗口：覆盖胜率回看的 72 个整点周期（72h = 4320 根），
@@ -54,6 +55,9 @@ pub struct BacktestOutput {
     pub ticks: usize,
     /// 秒级样本模式：`realtime_1s` / `legacy_5m`（历史字段名 `entry_fast_mode`）。
     pub entry_fast_mode: String,
+    /// 1s 挂撤实际口径：`off` / `1s` / `legacy_1m`（无秒级样本时退化为一次性 1m 限价）。
+    #[serde(default)]
+    pub entry_quote_mode: String,
     pub fill_count: usize,
     pub open_fills: usize,
     pub close_fills: usize,
@@ -107,6 +111,7 @@ struct Pending {
     created_ms: i64,
     /// 策略实际下单时刻（快照 ts_ms）；与 created_ms 分离，避免 TTL 判定被撮合补偿时间污染。
     placed_ms: i64,
+    signals: Vec<String>,
 }
 
 struct SymData {
@@ -208,6 +213,10 @@ fn run_with_decider(
     let mut band_state: HashMap<String, BandRuntimeState> = HashMap::new();
     let mut btp1_last_exit: HashMap<String, i64> = HashMap::new();
     let mut btp1_active: HashMap<String, Side> = HashMap::new();
+    let mut btp1_last_tp: HashMap<String, i64> = HashMap::new();
+    let mut btp1_stats: HashMap<String, Btp1SignalStat> = HashMap::new();
+    let mut btp1_entry_signals: HashMap<String, Vec<String>> = HashMap::new();
+    let mut btp1_trade_pnl: HashMap<String, f64> = HashMap::new();
     let mut pending: Vec<Pending> = Vec::new();
     let mut recent_fills: Vec<FillRecord> = Vec::new();
     let btp1_symbols: BTreeSet<String> = input
@@ -462,6 +471,9 @@ fn run_with_decider(
                     realized += pnl;
                     cash += pnl;
                     pos.size -= qty;
+                    if btp1_symbols.contains(sym.symbol.as_str()) {
+                        *btp1_trade_pnl.entry(sym.symbol.clone()).or_insert(0.0) += pnl - fee;
+                    }
                     if pnl > 0.0 {
                         close_wins += 1;
                     } else {
@@ -485,6 +497,14 @@ fn run_with_decider(
                         if btp1_symbols.contains(sym.symbol.as_str()) {
                             btp1_last_exit.insert(sym.symbol.clone(), close_ms);
                             btp1_active.remove(&sym.symbol);
+                            if let Some(signals) = btp1_entry_signals.remove(&sym.symbol) {
+                                let net = btp1_trade_pnl.remove(&sym.symbol).unwrap_or(0.0);
+                                record_btp1_close(&mut btp1_stats, &signals, net);
+                            }
+                            let reason_key = order.reason.replace('_', "");
+                            if reason_key.starts_with("btp1tp") {
+                                btp1_last_tp.insert(sym.symbol.clone(), close_ms);
+                            }
                         }
                         // 该方向归零后，亏损减仓进度随之重置。
                         if let Some(st) = band_state.get_mut(&sym.symbol) {
@@ -536,6 +556,7 @@ fn run_with_decider(
                             .unwrap_or(1.0)
                             .max(1.0)
                     };
+                    let already = positions.contains_key(&pos_key);
                     let pos = positions.entry(pos_key.clone()).or_insert(SimPos {
                         side: order.side,
                         size: 0.0,
@@ -549,6 +570,22 @@ fn run_with_decider(
                     pos.opened_ms = pos.opened_ms.min(opened_ms);
                     if btp1_symbols.contains(sym.symbol.as_str()) {
                         btp1_active.insert(sym.symbol.clone(), order.side);
+                        if already {
+                            // 同向叠加：保留首笔信号并合并新信号，盈亏累计到同一笔交易。
+                            let list = btp1_entry_signals
+                                .entry(sym.symbol.clone())
+                                .or_default();
+                            for sig in &order.signals {
+                                if !list.contains(sig) {
+                                    list.push(sig.clone());
+                                }
+                            }
+                            btp1_trade_pnl.entry(sym.symbol.clone()).or_insert(0.0);
+                        } else {
+                            btp1_entry_signals
+                                .insert(sym.symbol.clone(), order.signals.clone());
+                            btp1_trade_pnl.insert(sym.symbol.clone(), 0.0);
+                        }
                     }
                     band_state
                         .entry(sym.symbol.clone())
@@ -564,6 +601,7 @@ fn run_with_decider(
                         });
                     fills.push(json!({
                         "ts_ms": close_ms,
+                        "opened_ms": opened_ms,
                         "symbol": sym.symbol,
                         "side": order.side.as_str(),
                         "price": price,
@@ -573,6 +611,7 @@ fn run_with_decider(
                         "reduce_only": false,
                         "reason": order.reason,
                         "leverage": order.leverage,
+                        "signals": order.signals.clone(),
                     }));
 
                 }
@@ -654,6 +693,10 @@ fn run_with_decider(
                 if btp1_symbols.contains(symbol.as_str()) {
                     btp1_last_exit.insert(symbol.clone(), liquidation_ms);
                     btp1_active.remove(symbol);
+                    if let Some(signals) = btp1_entry_signals.remove(symbol) {
+                        let prev = btp1_trade_pnl.remove(symbol).unwrap_or(0.0);
+                        record_btp1_close(&mut btp1_stats, &signals, prev + pnl);
+                    }
                 }
                 liq_keys.push((symbol.clone(), pos.side));
             }
@@ -719,6 +762,7 @@ fn run_with_decider(
                 size: pos.size,
                 entry_price: pos.entry,
                 opened_ms: pos.opened_ms,
+                leverage: pos.leverage,
             });
         }
         let open_orders: Vec<OpenOrder> = pending
@@ -797,6 +841,8 @@ fn run_with_decider(
                         Btp1RuntimeState {
                             last_exit_ms: *btp1_last_exit.get(symbol).unwrap_or(&0),
                             active_side: btp1_active.get(symbol).copied(),
+                            last_tp_ms: *btp1_last_tp.get(symbol).unwrap_or(&0),
+                            signal_stats: btp1_stats.clone(),
                         },
                     )
                 })
@@ -952,6 +998,13 @@ fn run_with_decider(
                     // 该 K 线所属 5 分钟块之后的整点，而不是再跳过一块。
                     btp1_last_exit.insert(sym.symbol.clone(), bar.ts_ms);
                     btp1_active.remove(&sym.symbol);
+                    if let Some(signals) = btp1_entry_signals.remove(&sym.symbol) {
+                        let prev = btp1_trade_pnl.remove(&sym.symbol).unwrap_or(0.0);
+                        record_btp1_close(&mut btp1_stats, &signals, prev + pnl - fee);
+                    }
+                    if order.reason.replace('_', "").starts_with("btp1tp") {
+                        btp1_last_tp.insert(sym.symbol.clone(), bar.ts_ms + BAR_MS);
+                    }
                     if let Some(st) = band_state.get_mut(&sym.symbol) {
                         match side {
                             Side::Long => {
@@ -1014,6 +1067,21 @@ fn run_with_decider(
         } else {
             "legacy_5m".to_string()
         },
+        entry_quote_mode: {
+            let quote_enabled = input.params.symbols.iter().any(|s| {
+                s.btp1
+                    .as_ref()
+                    .map(|p| p.entry_quote_enabled)
+                    .unwrap_or(false)
+            });
+            if !quote_enabled {
+                "off".to_string()
+            } else if realtime {
+                "1s".to_string()
+            } else {
+                "legacy_1m".to_string()
+            }
+        },
         fill_count,
         open_fills,
         close_fills,
@@ -1036,6 +1104,7 @@ fn run_with_decider(
                 size: p.size,
                 entry_price: p.entry,
                 opened_ms: p.opened_ms,
+                leverage: p.leverage,
             })
             .collect(),
         open_orders: pending
@@ -1068,6 +1137,28 @@ fn sample_at(rows: &[PriceSample], ts_ms: i64) -> Option<f64> {
     sample_at_or_before(rows, ts_ms)
         .filter(|sample| sample.ts_ms == ts_ms)
         .map(|sample| sample.price)
+}
+
+fn record_btp1_close(
+    stats: &mut HashMap<String, Btp1SignalStat>,
+    signals: &[String],
+    net_pnl: f64,
+) {
+    for id in signals {
+        let stat = stats.entry(id.clone()).or_default();
+        stat.n = stat.n.saturating_add(1);
+        let win = net_pnl > 0.0;
+        if win {
+            stat.wins = stat.wins.saturating_add(1);
+            stat.gross_win += net_pnl;
+        } else {
+            stat.gross_loss += -net_pnl;
+        }
+        stat.recent.push(win);
+        if stat.recent.len() > 1024 {
+            stat.recent.drain(..512);
+        }
+    }
 }
 
 fn update_band_state(intent: &OrderIntent, states: &mut HashMap<String, BandRuntimeState>) {
@@ -1169,6 +1260,7 @@ fn apply_intent(
             now_ms
         },
         placed_ms: now_ms,
+        signals: intent.signals.clone(),
     });
 }
 
@@ -1245,6 +1337,7 @@ mod tests {
             reduce_only,
             reason: reason.to_string(),
             leverage: 10.0,
+            signals: Vec::new(),
         };
         let has_long = snapshot.positions.iter().any(|p| p.side == Side::Long);
         let has_short = snapshot.positions.iter().any(|p| p.side == Side::Short);

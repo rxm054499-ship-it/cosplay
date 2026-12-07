@@ -316,6 +316,7 @@ fn calc_symbol(
                 reduce_only: true,
                 reason: format!("band_loss_reduce_t{}", tier),
                 leverage: sym.leverage,
+                signals: Vec::new(),
             });
         }
     }
@@ -366,6 +367,7 @@ fn calc_symbol(
                 reduce_only: true,
                 reason: "band_profit_take".into(),
                 leverage: sym.leverage,
+                signals: Vec::new(),
             });
         }
     }
@@ -636,6 +638,7 @@ fn emit_ladder(
             reduce_only: false,
             reason: format!("{}_l{}", decision.reason, i),
             leverage,
+            signals: Vec::new(),
         });
     }
 }
@@ -710,6 +713,7 @@ fn time_stall_exit(
         reduce_only: true,
         reason: "band_time_stall_close".into(),
         leverage,
+        signals: Vec::new(),
     });
     true
 }
@@ -772,6 +776,7 @@ fn dual_position_logic(
             reduce_only: true,
             reason: "band_lock_tp_center".into(),
             leverage,
+            signals: Vec::new(),
         });
         return;
     }
@@ -820,6 +825,7 @@ fn dual_position_logic(
                     if favorable == Side::Long { "long" } else { "short" }
                 ),
                 leverage,
+                signals: Vec::new(),
             });
             risk_ctx.remaining_symbol_margin_usdt -= add_margin;
             risk_ctx.remaining_gross_margin_usdt -= add_margin;
@@ -850,6 +856,7 @@ fn dual_position_logic(
         reduce_only: true,
         reason: "band_owol_reduce".into(),
         leverage,
+        signals: Vec::new(),
     });
 }
 
@@ -872,6 +879,7 @@ fn cancel_center_tps(
                 reduce_only: false,
                 reason: "band_lock_tp_cancel".into(),
                 leverage,
+                signals: Vec::new(),
             });
         }
     }
@@ -1004,6 +1012,7 @@ fn emit_exits(
             reduce_only: true,
             reason: "band_tp_requote".into(),
             leverage: sym.leverage,
+            signals: Vec::new(),
         });
         cancelled.push((o.price, o.size));
     }
@@ -1042,6 +1051,7 @@ fn emit_exits(
             reduce_only: true,
             reason: format!("band_tp_l{}", k),
             leverage: sym.leverage,
+            signals: Vec::new(),
         });
     }
 }
@@ -1083,6 +1093,7 @@ fn cancel_band_entries(
                 reduce_only: false,
                 reason: reason.to_string(),
                 leverage,
+                signals: Vec::new(),
             });
         }
     }
@@ -1731,6 +1742,7 @@ mod tests {
             size: 0.5,
             entry_price: 96.0,
             opened_ms: 0,
+            leverage: 0.0,
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -1786,6 +1798,7 @@ mod tests {
             size: 0.5,
             entry_price: 96.0,
             opened_ms: 0,
+            leverage: 0.0,
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -1814,6 +1827,7 @@ mod tests {
             size: 0.5,
             entry_price: 96.0,
             opened_ms: 600_000,
+            leverage: 0.0,
         });
         let intents = calc_orders(&s).unwrap();
         assert!(intents.iter().any(|i| i.reduce_only
@@ -2027,6 +2041,7 @@ mod tests {
             size: 0.5,
             entry_price: 96.0,
             opened_ms: 0,
+            leverage: 0.0,
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -2068,6 +2083,7 @@ mod tests {
             size: 0.5,
             entry_price: 96.0,
             opened_ms: 0,
+            leverage: 0.0,
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {

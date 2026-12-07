@@ -117,6 +117,8 @@ def reconcile(
                 "entry_price": float(entry),
                 # 开仓时间：Rust 用它回看峰值 ROE 做首档止盈判定与回撤保护（0=未知则关闭）。
                 "opened_ms": int(row.get("cTime") or 0),
+                # 实际开仓杠杆：Runner 的 ROE 峰值依赖它；缺失时 Rust 侧 fail closed。
+                "leverage": float(row.get("lever") or 0),
             }
         )
 

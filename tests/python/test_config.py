@@ -97,8 +97,58 @@ def test_strategy_set_includes_btp1_when_configured(tmp_path):
     assert bt["be_buffer_bps"] == 12.0
     assert bt["near_breakout_bps"] == 2.0
     assert bt["near_min_body_frac"] == 0.5
+    assert bt["r_mode"] == "entry_stop"
+    assert bt["min_tp_bps"] == 14.0
+    assert bt["fib_enabled"] is False
+    assert bt["fib_ratio"] == 0.5
     assert bt["spin_trend_bars"] == 10
     assert bt["spin_trend_move_pct"] == 0.5
+    assert bt["indicator_exit_enabled"] is False
+    assert bt["rsi_periods"] == [6, 12, 24]
+    assert bt["rsi_extreme_min_count"] == 2
+    assert bt["kdj_k_smooth"] == 3
+    assert bt["kdj_d_smooth"] == 3
+    assert bt["entry_quote_enabled"] is False
+    assert bt["time_stop_bars"] == 8
+    assert bt["signal_sizing_enabled"] is False
+    assert bt["rsi_overbought"] == 70.0
+    assert bt["rsi_oversold"] == 30.0
+    assert bt["kdj_n"] == 9
+    assert bt["kdj_warmup_bars"] == 60
+    assert bt["indicator_exit_cancel_bars"] == 2
+    assert bt["runner_enabled"] is False
+    assert bt["runner_trigger_r"] == 1.0
+    assert bt["runner_trigger_bars"] == 3
+    assert bt["pred_entry_enabled"] is False
+    assert bt["gravity_enabled"] is False
+    assert bt["gravity_nodes_min"] == [0, 30, 45]
+    assert bt["gravity_boost_mult"] == 1.5
+
+
+def test_btp1_rejects_runner_trigger_at_or_beyond_take_profit(tmp_path):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["coin_groups"]["majors"]["btp1"] = {
+        "enabled": True,
+        "runner_enabled": True,
+        "runner_trigger_r": 1.5,
+    }
+    p = tmp_path / "okx_demo_main.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="runner_trigger_r"):
+        load_config(p)
+
+
+def test_btp1_rejects_invalid_gravity_nodes(tmp_path):
+    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    raw["coin_groups"]["majors"]["btp1"] = {
+        "enabled": True,
+        "gravity_enabled": True,
+        "gravity_nodes_min": [0, 60],
+    }
+    p = tmp_path / "okx_demo_main.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="gravity_nodes_min"):
+        load_config(p)
 
 
 def test_btp1_rejects_breakeven_at_or_beyond_take_profit(tmp_path):

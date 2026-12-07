@@ -51,6 +51,9 @@ pub struct Position {
     pub entry_price: f64,
     /// 开仓时刻（毫秒）。<=0 表示未知。
     pub opened_ms: i64,
+    /// 实际开仓杠杆（交易所持仓的 lever 字段）。0 = 未知，依赖它的规则 fail closed。
+    #[serde(default)]
+    pub leverage: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,6 +204,28 @@ pub struct Btp1RuntimeState {
     /// 当前仓位是否属于 BTP1（Python 在开仓成交后写入，平仓后清空）。
     #[serde(default)]
     pub active_side: Option<Side>,
+    /// 上一次**止盈成交**（btp1_tp）的时刻；失败箱体计数从这里重新起算。
+    #[serde(default)]
+    pub last_tp_ms: i64,
+    /// 单信号在线统计（重启归零）。键 = s1…s9 / s9u / s9d。
+    #[serde(default)]
+    pub signal_stats: HashMap<String, Btp1SignalStat>,
+}
+
+/// 单信号在线统计：wins / n / 平均盈利 / 平均亏损（亏损记正数）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Btp1SignalStat {
+    #[serde(default)]
+    pub wins: u32,
+    #[serde(default)]
+    pub n: u32,
+    #[serde(default)]
+    pub gross_win: f64,
+    #[serde(default)]
+    pub gross_loss: f64,
+    /// 最近若干笔胜负（true=胜），用于 `signal_stat_window > 0` 的滚动窗口。
+    #[serde(default)]
+    pub recent: Vec<bool>,
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +297,91 @@ pub struct Btp1Params {
     pub spin_trend_bars: usize,
     /// 判断“此前明显涨/跌”的累计幅度（百分数，例如 0.5 = 0.5%）。
     pub spin_trend_move_pct: f64,
+    /// R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
+    pub r_mode: String,
+    /// 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 = 关闭）。
+    pub min_tp_bps: f64,
+    /// 是否启用弱突破的斐波那契回撤入场。
+    pub fib_enabled: bool,
+    /// 斐波那契回撤比例（0–1，常用 0.382 / 0.5 / 0.618）。
+    pub fib_ratio: f64,
+    /// 指标极值离场（RSI/KDJ 共振 + 浮盈）。
+    pub indicator_exit_enabled: bool,
+    /// 三条 RSI（Wilder）周期：6 / 12 / 24。
+    pub rsi_periods: Vec<usize>,
+    /// 至少 N 条 RSI 同时进入极值区，才与 KDJ 共振。
+    pub rsi_extreme_min_count: usize,
+    pub rsi_overbought: f64,
+    pub rsi_oversold: f64,
+    pub kdj_n: usize,
+    pub kdj_k_smooth: usize,
+    pub kdj_d_smooth: usize,
+    pub kdj_warmup_bars: usize,
+    pub kdj_over: f64,
+    pub kdj_under: f64,
+    pub indicator_exit_offset_bps: f64,
+    pub indicator_exit_cancel_bars: usize,
+    /// RSI 尖峰形态 / 价格-RSI 背离离场。
+    pub rsi_pattern_enabled: bool,
+    pub rsi_spike_lookback: usize,
+    pub rsi_spike_min_delta: f64,
+    pub rsi_pattern_n: usize,
+    pub rsi_pattern_min_reversals: usize,
+    pub div_lookback: usize,
+    pub div_min_price_bps: f64,
+    pub div_min_rsi_delta: f64,
+    pub div_confirm_bars: usize,
+    pub div_min_profit_bps: f64,
+    pub div_cancel_bars: usize,
+    pub div_exit_offset_bps: f64,
+    /// 盈利暴增后转为动态止盈（Runner）。
+    pub runner_enabled: bool,
+    pub runner_trigger_r: f64,
+    pub runner_trigger_bars: usize,
+    pub runner_trigger_roe_pct: f64,
+    pub runner_stall_tol_pct: f64,
+    /// 突破进行时预测入场。
+    pub pred_entry_enabled: bool,
+    pub pred_min_progress: f64,
+    pub pred_min_break_bps: f64,
+    pub pred_min_move_bps: f64,
+    pub pred_high_frac: f64,
+    pub pred_max_sample_age_ms: i64,
+    pub pred_entry_ttl_ms: i64,
+    /// 整点重力节点与同向放大仓位。
+    pub gravity_enabled: bool,
+    pub gravity_nodes_min: Vec<usize>,
+    pub gravity_boost_mult: f64,
+    pub gravity_boost_min_ratio: f64,
+    /// 1 秒级限价挂撤（开仓/提前离场）。
+    pub entry_quote_enabled: bool,
+    pub entry_quote_interval_ms: i64,
+    pub entry_quote_until_bar_close: bool,
+    pub entry_max_replaces_per_bar: usize,
+    pub entry_quote_offset_bps: f64,
+    pub entry_partial_fill_accept: bool,
+    pub exit_quote_enabled: bool,
+    pub exit_quote_interval_ms: i64,
+    pub exit_quote_offset_bps: f64,
+    /// 入场后第 N 根 1m 开盘时间止损；Runner 用独立上限。
+    pub time_stop_enabled: bool,
+    pub time_stop_bars: usize,
+    pub time_stop_runner_bars: usize,
+    pub time_stop_exit_offset_bps: f64,
+    /// 信号在线胜率 + 叠加 + 分数凯莉仓位。
+    pub signal_sizing_enabled: bool,
+    pub signal_min_samples: u32,
+    pub signal_prior_alpha: f64,
+    pub signal_prior_beta: f64,
+    pub signal_stat_window: usize,
+    pub stack_corr_lambda: f64,
+    pub kelly_fraction: f64,
+    pub kelly_min_mult: f64,
+    pub kelly_max_mult: f64,
+    pub kelly_min_p_eff: f64,
+    pub failed_box_threshold: usize,
+    /// 同向叠加：一个持仓最多容纳的入场笔数（含首笔）；1 = 持仓期间不再开新仓。
+    pub max_stack_entries: usize,
 }
 
 /// 阻力带策略参数（扁平结构，四层模块只读取各自需要的字段）。
@@ -465,6 +575,9 @@ pub struct OrderIntent {
     pub reason: String,
     /// 该意图生效时的杠杆倍数（回测强平模拟用；cancel 意图填 0）。
     pub leverage: f64,
+    /// 开仓命中的信号编号（s1…s9 / s9u / s9d）；仅开仓意图填写。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<String>,
 }
 
 #[cfg(test)]
@@ -492,6 +605,76 @@ pub mod tests_support {
             near_min_body_frac: 0.5,
             spin_trend_bars: 10,
             spin_trend_move_pct: 0.5,
+            r_mode: "entry_stop".into(),
+            min_tp_bps: 14.0,
+            fib_enabled: false,
+            fib_ratio: 0.5,
+            indicator_exit_enabled: false,
+            rsi_periods: vec![6, 12, 24],
+            rsi_extreme_min_count: 2,
+            rsi_overbought: 70.0,
+            rsi_oversold: 30.0,
+            kdj_n: 9,
+            kdj_k_smooth: 3,
+            kdj_d_smooth: 3,
+            kdj_warmup_bars: 60,
+            kdj_over: 80.0,
+            kdj_under: 20.0,
+            indicator_exit_offset_bps: 1.0,
+            indicator_exit_cancel_bars: 2,
+            rsi_pattern_enabled: false,
+            rsi_spike_lookback: 8,
+            rsi_spike_min_delta: 6.0,
+            rsi_pattern_n: 3,
+            rsi_pattern_min_reversals: 2,
+            div_lookback: 8,
+            div_min_price_bps: 5.0,
+            div_min_rsi_delta: 3.0,
+            div_confirm_bars: 1,
+            div_min_profit_bps: 18.0,
+            div_cancel_bars: 2,
+            div_exit_offset_bps: 1.0,
+            runner_enabled: false,
+            runner_trigger_r: 1.0,
+            runner_trigger_bars: 3,
+            runner_trigger_roe_pct: 30.0,
+            runner_stall_tol_pct: 0.0,
+            pred_entry_enabled: false,
+            pred_min_progress: 0.80,
+            pred_min_break_bps: 2.0,
+            pred_min_move_bps: 10.0,
+            pred_high_frac: 0.20,
+            pred_max_sample_age_ms: 3000,
+            pred_entry_ttl_ms: 5000,
+            gravity_enabled: false,
+            gravity_nodes_min: vec![0, 30, 45],
+            gravity_boost_mult: 1.5,
+            gravity_boost_min_ratio: 1.2,
+            entry_quote_enabled: false,
+            entry_quote_interval_ms: 1000,
+            entry_quote_until_bar_close: true,
+            entry_max_replaces_per_bar: 60,
+            entry_quote_offset_bps: 1.0,
+            entry_partial_fill_accept: true,
+            exit_quote_enabled: false,
+            exit_quote_interval_ms: 1000,
+            exit_quote_offset_bps: 1.0,
+            time_stop_enabled: false,
+            time_stop_bars: 8,
+            time_stop_runner_bars: 26,
+            time_stop_exit_offset_bps: 1.0,
+            signal_sizing_enabled: false,
+            signal_min_samples: 20,
+            signal_prior_alpha: 1.0,
+            signal_prior_beta: 1.0,
+            signal_stat_window: 0,
+            stack_corr_lambda: 0.8,
+            kelly_fraction: 0.25,
+            kelly_min_mult: 0.0,
+            kelly_max_mult: 2.0,
+            kelly_min_p_eff: 0.45,
+            failed_box_threshold: 3,
+            max_stack_entries: 1,
         }
     }
 

@@ -6,6 +6,8 @@ ACZ（`range_breakout` + `z_trend`）已移除；新策略参数在接入时再�
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 # 行情预热根数（1m）：仅用于数据接入，与策略无关。
@@ -31,6 +33,8 @@ class LiveConfig(BaseModel):
     account_refresh_s: int = Field(default=5, ge=1)
     status_log_interval_s: int = Field(default=900, ge=5)
     log_level: str = "info"
+    # BTP1 决策 trace 落日志：每币种决策原因变化时记一条，便于对照 K 线排查。
+    btp1_trace_log: bool = False
 
 
 class ResistanceBandConfig(BaseModel):
@@ -232,6 +236,94 @@ class Btp1Config(BaseModel):
     spin_trend_bars: int = Field(default=10, ge=1, le=1440)
     # 判断“此前明显涨/跌”的累计幅度（百分数）。
     spin_trend_move_pct: float = Field(default=0.5, ge=0, le=100)
+    # R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
+    r_mode: Literal["entry_stop", "avg_open_extreme"] = "entry_stop"
+    # 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 关闭）。
+    min_tp_bps: float = Field(default=14.0, ge=0, le=1000)
+    # 弱突破的斐波那契回撤入场。
+    fib_enabled: bool = False
+    fib_ratio: float = Field(default=0.5, gt=0, lt=1)
+    # 指标极值离场：RSI 与 KDJ 共振 + 浮盈。
+    indicator_exit_enabled: bool = False
+    # 三条 RSI（Wilder，只用已收盘 1m）：6=短线动能/尖峰，12=确认，24=趋势背景。
+    rsi_periods: list[int] = Field(default_factory=lambda: [6, 12, 24])
+    # 至少 N 条 RSI 进入超买/超卖区，且 KDJ 同区，才算共振极值。
+    rsi_extreme_min_count: int = Field(default=2, ge=1, le=3)
+    rsi_overbought: float = Field(default=70.0, ge=50, le=100)
+    rsi_oversold: float = Field(default=30.0, ge=0, le=50)
+    kdj_n: int = Field(default=9, ge=3, le=200)
+    kdj_k_smooth: int = Field(default=3, ge=1, le=50)
+    kdj_d_smooth: int = Field(default=3, ge=1, le=50)
+    kdj_warmup_bars: int = Field(default=60, ge=5, le=2000)
+    kdj_over: float = Field(default=80.0, ge=50, le=100)
+    kdj_under: float = Field(default=20.0, ge=0, le=50)
+    indicator_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
+    indicator_exit_cancel_bars: int = Field(default=2, ge=1, le=60)
+    # RSI 尖峰形态 / 价格-RSI 背离离场。
+    rsi_pattern_enabled: bool = False
+    rsi_spike_lookback: int = Field(default=8, ge=3, le=60)
+    rsi_spike_min_delta: float = Field(default=6.0, ge=0, le=100)
+    rsi_pattern_n: int = Field(default=3, ge=2, le=10)
+    rsi_pattern_min_reversals: int = Field(default=2, ge=1, le=10)
+    div_lookback: int = Field(default=8, ge=3, le=60)
+    div_min_price_bps: float = Field(default=5.0, ge=0, le=200)
+    div_min_rsi_delta: float = Field(default=3.0, ge=0, le=100)
+    div_confirm_bars: int = Field(default=1, ge=1, le=10)
+    div_min_profit_bps: float = Field(default=18.0, ge=0, le=1000)
+    div_cancel_bars: int = Field(default=2, ge=1, le=60)
+    div_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
+    # 盈利暴增后转为动态止盈（Runner）。
+    runner_enabled: bool = False
+    runner_trigger_r: float = Field(default=1.0, gt=0, lt=10)
+    runner_trigger_bars: int = Field(default=3, ge=1, le=30)
+    runner_trigger_roe_pct: float = Field(default=30.0, gt=0, le=1000)
+    runner_stall_tol_pct: float = Field(default=0.0, ge=0, le=100)
+    # 突破进行时预测入场（需要 1 秒成交样本）。
+    pred_entry_enabled: bool = False
+    pred_min_progress: float = Field(default=0.80, ge=0, le=1)
+    pred_min_break_bps: float = Field(default=2.0, ge=0, le=200)
+    pred_min_move_bps: float = Field(default=10.0, ge=0, le=1000)
+    pred_high_frac: float = Field(default=0.20, ge=0, le=1)
+    pred_max_sample_age_ms: int = Field(default=3000, ge=0)
+    pred_entry_ttl_ms: int = Field(default=5000, ge=1000)
+    # 整点重力节点 + 同向放大仓位。
+    gravity_enabled: bool = False
+    gravity_nodes_min: list[int] = Field(default_factory=lambda: [0, 30, 45])
+    gravity_boost_mult: float = Field(default=1.5, ge=1, le=5)
+    gravity_boost_min_ratio: float = Field(default=1.2, ge=1, le=5)
+
+    # 1 秒级限价挂撤：开仓窗口内每秒撤旧挂新，收盘撤余；已成交 + 未成交 = 目标仓位。
+    entry_quote_enabled: bool = False
+    entry_quote_interval_ms: int = Field(default=1000, ge=100, le=60_000)
+    entry_quote_until_bar_close: bool = True
+    entry_max_replaces_per_bar: int = Field(default=60, ge=1, le=600)
+    entry_quote_offset_bps: float = Field(default=1.0, ge=0, le=100)
+    entry_partial_fill_accept: bool = True
+    # 提前离场（指标/RSI/时间止损）同样每秒撤旧挂新，数量始终等于剩余持仓。
+    exit_quote_enabled: bool = False
+    exit_quote_interval_ms: int = Field(default=1000, ge=100, le=60_000)
+    exit_quote_offset_bps: float = Field(default=1.0, ge=0, le=100)
+
+    # 入场 K 线后的第 N 根 1m 开盘触发时间止损（不等收盘；Runner 用独立上限）。
+    time_stop_enabled: bool = False
+    time_stop_bars: int = Field(default=8, ge=1, le=1440)
+    time_stop_runner_bars: int = Field(default=26, ge=1, le=1440)
+    time_stop_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
+
+    # 信号在线胜率 + 叠加 + 分数凯莉仓位（重启归零）。
+    signal_sizing_enabled: bool = False
+    signal_min_samples: int = Field(default=20, ge=1)
+    signal_prior_alpha: float = Field(default=1.0, ge=0.0)
+    signal_prior_beta: float = Field(default=1.0, ge=0.0)
+    signal_stat_window: int = Field(default=0, ge=0)
+    stack_corr_lambda: float = Field(default=0.8, ge=0.0, le=1.0)
+    kelly_fraction: float = Field(default=0.25, gt=0.0, le=1.0)
+    kelly_min_mult: float = Field(default=0.0, ge=0.0)
+    kelly_max_mult: float = Field(default=2.0, ge=0.0)
+    kelly_min_p_eff: float = Field(default=0.45, ge=0.0, le=1.0)
+    failed_box_threshold: int = Field(default=3, ge=1)
+    # 同向叠加：一个持仓最多容纳的入场笔数（含首笔）；1 = 持仓期间不再开新仓。
+    max_stack_entries: int = Field(default=1, ge=1, le=20)
 
     @model_validator(mode="after")
     def _check_btp1(self) -> "Btp1Config":
@@ -241,6 +333,30 @@ class Btp1Config(BaseModel):
             raise ValueError(
                 "be_trigger_r 必须小于 rr，否则保本永远不会先于止盈；关闭请写 0"
             )
+        if self.rsi_oversold >= self.rsi_overbought:
+            raise ValueError("rsi_oversold 必须小于 rsi_overbought")
+        if not self.rsi_periods or any(p < 2 for p in self.rsi_periods):
+            raise ValueError("rsi_periods 必须是非空且每项 >= 2 的周期列表")
+        if len(set(self.rsi_periods)) != len(self.rsi_periods):
+            raise ValueError("rsi_periods 不能重复")
+        if self.rsi_extreme_min_count > len(self.rsi_periods):
+            raise ValueError("rsi_extreme_min_count 不能超过 rsi_periods 数量")
+        if self.kdj_under >= self.kdj_over:
+            raise ValueError("kdj_under 必须小于 kdj_over")
+        if self.kdj_warmup_bars < self.kdj_n + 2:
+            raise ValueError("kdj_warmup_bars 必须 >= kdj_n + 2")
+        if self.rsi_pattern_min_reversals > self.rsi_pattern_n:
+            raise ValueError("rsi_pattern_min_reversals 不能超过 rsi_pattern_n")
+        if self.time_stop_runner_bars < self.time_stop_bars:
+            raise ValueError("time_stop_runner_bars 必须 >= time_stop_bars")
+        if self.kelly_min_mult > self.kelly_max_mult:
+            raise ValueError("kelly_min_mult 不能大于 kelly_max_mult")
+        if self.runner_enabled and self.runner_trigger_r >= self.rr:
+            raise ValueError("runner_trigger_r 必须小于 rr，否则止盈会先成交")
+        if any(m < 0 or m > 59 for m in self.gravity_nodes_min):
+            raise ValueError("gravity_nodes_min 必须落在 0–59")
+        if len(set(self.gravity_nodes_min)) != len(self.gravity_nodes_min):
+            raise ValueError("gravity_nodes_min 不能重复")
         return self
 
 
