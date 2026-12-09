@@ -763,9 +763,6 @@ fn run_with_decider(
                 entry_price: pos.entry,
                 opened_ms: pos.opened_ms,
                 leverage: pos.leverage,
-                entry_kind: String::new(),
-                entry_breakout_body: 0.0,
-                entry_box_height: 0.0,
             });
         }
         let open_orders: Vec<OpenOrder> = pending
@@ -1108,9 +1105,6 @@ fn run_with_decider(
                 entry_price: p.entry,
                 opened_ms: p.opened_ms,
                 leverage: p.leverage,
-                entry_kind: String::new(),
-                entry_breakout_body: 0.0,
-                entry_box_height: 0.0,
             })
             .collect(),
         open_orders: pending
@@ -1319,6 +1313,7 @@ mod tests {
                     leverage: 10.0,
                     resistance_band: Some(crate::types::tests_support::params()),
                     btp1: None,
+                    btp2: None,
                 }],
             },
             maker_fee: 0.0002,
@@ -1468,6 +1463,7 @@ mod tests {
                     leverage: 100.0,
                     resistance_band: None,
                     btp1: Some(crate::types::tests_support::btp1_params()),
+                    btp2: None,
                 }],
             },
             maker_fee: 0.0002,

@@ -236,8 +236,8 @@ class Btp1Config(BaseModel):
     spin_trend_bars: int = Field(default=10, ge=1, le=1440)
     # 判断“此前明显涨/跌”的累计幅度（百分数）。
     spin_trend_move_pct: float = Field(default=0.5, ge=0, le=100)
-    # 纺锤线：实体/收盘价 ≤ 该比例，且上下影都大于实体（0.00075 = 0.075%）。
-    spin_body_pct: float = Field(default=0.00075, gt=0, le=1)
+    # 纺锤线：实体/收盘价 ≤ 该比例，且上下影都大于实体（0.00038 = 0.038%）。
+    spin_body_pct: float = Field(default=0.00038, gt=0, le=1)
     # 箱体趋势最小涨跌幅（百分数）：本箱收盘相对上一箱收盘不足它不判趋势。
     box_trend_min_pct: float = Field(default=0.05, ge=0, le=100)
     # 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
@@ -342,9 +342,6 @@ class Btp1Config(BaseModel):
     # Runner Trail 移动止损：Runner 启动后每次 MFE 创新高，止损抬到 entry + (MFE - trail_r) * R。
     # >0 开启（默认 0.5），利润永远不会回吐超过 trail_r * R。
     runner_trail_r: float = Field(default=0.5, ge=0.0, le=10.0)
-    # Runner Trail 抬升阈值（R 倍数）：候选 Trail 止损和当前已挂止损的差必须 ≥ trail_step_r * R 才真正抬。
-    # 避免"MFE 高一点点就抬一次"的抖动。默认 0.2R，设 0 关闭（每次 MFE 新高都抬）。
-    runner_trail_step_r: float = Field(default=0.2, ge=0.0, le=10.0)
     # 严格突破第一根入场 → 止盈改用突破K线实体 n 倍（关闭时仍用固定 1.5R）。
     strict_tp_enabled: bool = False
     # 严格突破止盈：止盈 = 入场价 ± strict_tp_body_mult × |突破K线实体|。

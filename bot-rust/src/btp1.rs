@@ -3036,6 +3036,7 @@ mod tests {
                     leverage: 100.0,
                     resistance_band: None,
                     btp1: Some(crate::types::tests_support::btp1_params()),
+                    btp2: None,
                 }],
             },
             recent_fills: vec![],

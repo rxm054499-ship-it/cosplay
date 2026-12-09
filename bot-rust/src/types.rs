@@ -252,6 +252,10 @@ pub struct SymbolStrategy {
     /// 与 resistance_band 同一币种互斥（配置层校验）。
     #[serde(default)]
     pub btp1: Option<Btp1Params>,
+    /// BTP2 斐波那契趋势入场策略参数；None = 未配置（等价于关闭）。
+    /// 与 btp1 不互斥（同一币种可同时启用 BTP1 + BTP2）。
+    #[serde(default)]
+    pub btp2: Option<Btp2Params>,
 }
 
 /// BTP1 1m 箱体突破剥头皮参数。
@@ -408,6 +412,67 @@ pub struct Btp1Params {
     pub failed_box_threshold: usize,
     /// 同向叠加：一个持仓最多容纳的入场笔数（含首笔）；1 = 持仓期间不再开新仓。
     pub max_stack_entries: usize,
+}
+
+/// BTP2 斐波那契箱体趋势入场参数。
+///
+/// 与 BTP1 并行：BTP1 看监控块突破，BTP2 看已知箱体叠合形态 → 趋势 → 运行中箱体企稳。
+/// 入场时机更早（运行中箱体内部企稳时挂单），止损固定在 fib 50%，可选对冲保护。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Btp2Params {
+    pub enabled: bool,
+
+    // ---- 箱体趋势判定 ----
+    /// 箱体宽度 ≥ min_atr_ratio × ATR_1m 才合格。
+    pub min_atr_ratio: f64,
+    /// ATR 周期（1m K 线根数）。
+    pub atr_n: usize,
+    /// 超级趋势阈值：breakout ≥ overlap × super_overlap_ratio（默认 7/3 ≈ 2.33）。
+    pub super_overlap_ratio: f64,
+    /// 对角突变阈值（%）：超级趋势的第一根 K 线实体振幅 ≥ 此值。
+    pub super_min_body_pct: f64,
+    /// 加速突破阈值（%）：单边突破 up₁×(1+accel_break_pct) 或 low₁×(1-accel_break_pct)。
+    pub accel_break_pct: f64,
+    /// 超级趋势 Fib 路径开关（可单独关闭，保留加速路径）。
+    pub super_enabled: bool,
+    /// 同方向超级趋势最大连续次数（第 2 次起关闭 Fib 路径）。
+    pub super_max_streak: usize,
+
+    // ---- 入场形态 ----
+    /// 企稳位置容错（bps）：|close − fib(r)| / fib(r) ≤ 此值。
+    pub entry_tolerance_bps: f64,
+    /// 运行中箱体里连续回调/反弹的最少 bar 数。
+    pub entry_confirm_bars: usize,
+    /// 入场限价相对企稳价的让步（bps）。
+    pub entry_offset_bps: f64,
+    /// 主入场限价单 TTL（毫秒，默认 3 分钟）。
+    pub entry_ttl_ms: i64,
+    /// 单笔保证金占可用权益比例。
+    pub margin_frac: f64,
+    /// 固定单笔保证金（USDT）；>0 时优先于 margin_frac。
+    pub fixed_margin_usdt: f64,
+    /// 自适应杠杆下限 / 上限。
+    pub leverage_min: f64,
+    pub leverage_max: f64,
+
+    // ---- 止损止盈 ----
+    /// 主止损 fib 位置（默认 0.5 = 50%）。
+    pub stop_fib: f64,
+    /// 止盈 R 倍数（默认 3.0）。
+    pub tp_r_multiple: f64,
+
+    // ---- 对冲保护 ----
+    pub hedge_enabled: bool,
+    /// 做多对冲保护触发价（fib 位置，默认 0.382）。
+    pub hedge_fib_long: f64,
+    /// 做空对冲保护触发价（fib 位置，默认 0.618 = 1 − hedge_fib_long）。
+    pub hedge_fib_short: f64,
+    /// 对冲保护最多触发次数（强制锁仓，防单边；0 = 无限制）。
+    pub hedge_max_triggers: usize,
+
+    // ---- 回测 ----
+    /// 预拉已知箱体数（≥ 2 才能判定趋势）。
+    pub warmup_boxes: usize,
 }
 
 /// 阻力带策略参数（扁平结构，四层模块只读取各自需要的字段）。
@@ -631,7 +696,7 @@ pub mod tests_support {
             near_min_body_frac: 0.5,
             spin_trend_bars: 10,
             spin_trend_move_pct: 0.5,
-            spin_body_pct: 0.00075,
+            spin_body_pct: 0.00038,
             box_trend_min_pct: 0.05,
             touch_entry_enabled: true,
             touch_min_count: 2,

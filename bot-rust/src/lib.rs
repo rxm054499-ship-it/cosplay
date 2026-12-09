@@ -5,6 +5,7 @@
 
 pub mod backtest;
 pub mod btp1;
+pub mod btp2;
 pub mod entry;
 pub mod features;
 pub mod ladder;

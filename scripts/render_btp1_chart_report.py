@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 from pathlib import Path
 
@@ -192,7 +193,7 @@ def box_spin_veto(block: list[dict], prev_block: list[dict], p: dict) -> bool:
     min_pct = float(p.get("box_trend_min_pct") or 0.0)
     if abs(pct) < min_pct:
         return False
-    body_pct = float(p.get("spin_body_pct") or 0.00075)
+    body_pct = float(p.get("spin_body_pct") or 0.00038)
     return any(spinning_top(b, body_pct) for b in block)
 
 
@@ -648,6 +649,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px;white-sp
 th,td{border-bottom:1px solid #eef2f7;padding:5px 8px;text-align:right}th{color:#64748b;background:#f8fafc}
 td:first-child{text-align:left}
 .note{font-size:11px;color:#64748b;margin-top:8px}
+.muted{color:#cbd5e1!important;font-style:italic}
 </style></head><body>
 <h1>BTP1 回测 · __TITLE__</h1>
 <div class='sub'>__SUBTITLE__</div>
@@ -678,6 +680,7 @@ td:first-child{text-align:left}
 __PANELS__
 <section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
 <section class='panel'><div class='head'><h2>规则触发汇总</h2></div>__SUMMARY_TABLE__</section>
+<section class='panel'><div class='head'><h2>小时胜率分布</h2><span class='stat-line'>按平仓成交时刻的本地小时分桶，净盈亏 = 毛盈亏 − 平仓手续费</span></div>__HOUR_TABLE__</section>
 <div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/纺锤线按 Rust btp1 同口径分类，开仓箱体加粗。箱体内横线=该箱体触发的决策：蓝=严格突破、橙=近突破、紫=纺锤否决、灰=无信号；若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式（突破/预测/回踩）。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
 <script>
 const DATA=__DATA__;
@@ -785,6 +788,8 @@ function render(sym){
     }
   }
   // 5m 箱体（按类型着色，开仓附近加粗；箱体内横线=该箱体触发的决策）
+  const FIB_RATIOS=[0.236,0.382,0.5,0.618,0.786];
+  const FIB_COLORS=['#94a3b8','#64748b','#475569','#334155','#94a3b8'];
   for(const bx of d.boxes){
     const [bs,be,up,low,kind,ext,hot,lab,dcol]=bx;
     if(!s.show[kind])continue;
@@ -795,6 +800,20 @@ function render(sym){
     parts.push('<rect x="'+x1+'" y="'+y(up)+'" width="'+Math.max(1,x2-x1)+'" height="'+Math.max(1,y(low)-y(up))+'" fill="'+col+'" fill-opacity="'+fillOp+'" stroke="'+col+'" stroke-opacity="'+op+'" stroke-dasharray="3 3" stroke-width="'+w+'"/>');
     line(parts,x1,y(up),x3,y(up),col,w,hot?'4 3':'6 5',op);
     line(parts,x1,y(low),x3,y(low),col,w,hot?'4 3':'6 5',op);
+    // 斐波那契回撤线（箱体区间内）
+    if(s.fib){
+      const xF1=Math.max(L,x1),xF2=Math.min(L+PW,x3);
+      if(xF2>xF1){
+        for(let fi=0;fi<FIB_RATIOS.length;fi++){
+          const r=FIB_RATIOS[fi],fy=low+(up-low)*r;
+          if(fy<=low||fy>=up)continue;
+          const fyPix=y(fy);
+          if(fyPix<TOP+4||fyPix>VB-4)continue;
+          line(parts,xF1,fyPix,xF2,fyPix,FIB_COLORS[fi],0.9,'2 4',0.55);
+          if(xF2-xF1>60){text(parts,xF2-2,fyPix-2,(r*100).toFixed(1)+'%','end','#94a3b8',8)}
+        }
+      }
+    }
     const ym=(y(up)+y(low))/2;
     // 箱体内不再画通用决策横线；横线只保留真实开仓委托价（由 links/fills 绘制）。
     if(x2-x1>44){
@@ -900,7 +919,7 @@ function render(sym){
 }
 function init(sym){
   const d=DATA[sym],first=d.first||d.start;
-  STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,show:[true,true,true,false,true,true],grav:true};
+  STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,show:[true,true,true,false,true,true],grav:true,fib:true};
   const svg=document.getElementById('svg-'+sym),tip=document.getElementById('tip-'+sym);
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
     const px=(e.clientX-r.left)/r.width*W;if(px<L||px>L+PW)return;
@@ -949,6 +968,8 @@ function init(sym){
     btn.classList.toggle('on',s.show[k]);render(sym);}));
   const gravBtn=panel.querySelector('[data-grav]');
   gravBtn.addEventListener('click',()=>{const s=STATE[sym];s.grav=!s.grav;gravBtn.classList.toggle('on',s.grav);render(sym);});
+  const fibBtn=panel.querySelector('[data-fib]');
+  fibBtn.addEventListener('click',()=>{const s=STATE[sym];s.fib=!s.fib;fibBtn.classList.toggle('on',s.fib);render(sym);});
   render(sym);
 }
 document.addEventListener('DOMContentLoaded',()=>{for(const sym in DATA)init(sym);});
@@ -1001,6 +1022,8 @@ def build_panels(data: dict, result: dict) -> str:
     <button class='chip on' data-kind='5'><i style='background:#6d28d9'></i>两者并存</button>
     <span class='lbl'>重力</span>
     <button class='chip on' data-grav><i style='background:#db2777'></i>节点大箱体</button>
+    <span class='lbl'>Fib</span>
+    <button class='chip on' data-fib><i style='background:#334155'></i>斐波那契</button>
   </div>
   <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ</div>
   <svg id='svg-{sym}' class='chart' viewBox='0 0 1180 510' preserveAspectRatio='xMidYMid meet'></svg>
@@ -1096,6 +1119,53 @@ def main() -> int:
         + "</tbody></table>"
     )
 
+    # 小时胜率统计（按平仓成交时刻的小时分桶）
+    from collections import defaultdict
+    hour_stats: dict[int, dict] = defaultdict(lambda: {"n": 0, "win": 0, "pnl": 0.0, "fees": 0.0})
+    for f in result.get("fills", []):
+        if not f.get("reduce_only"):
+            continue
+        ts = int(f.get("ts_ms") or 0)
+        if ts <= 0:
+            continue
+        hour = datetime.datetime.fromtimestamp(ts / 1000).hour
+        h = hour_stats[hour]
+        h["n"] += 1
+        pnl_gross = float(f.get("pnl") or 0.0)
+        fee = float(f.get("fee") or 0.0)
+        h["pnl"] += pnl_gross
+        h["fees"] += fee
+        if pnl_gross > 0:
+            h["win"] += 1
+    # 补全 24 小时空桶
+    hour_rows_html = ""
+    for h in range(24):
+        stats = hour_stats.get(h)
+        if stats is None:
+            hour_rows_html += (
+                f"<tr><td>{h:02d}:00</td><td>0</td><td class='muted'>—</td>"
+                f"<td class='muted'>—</td><td class='muted'>—</td></tr>"
+            )
+        else:
+            n = stats["n"]
+            win = stats["win"]
+            wr = win / n * 100 if n > 0 else 0
+            net = stats["pnl"] - stats["fees"]
+            cls = "pos" if net >= 0 else "neg"
+            wcls = "pos" if wr >= 50 else "neg"
+            hour_rows_html += (
+                f"<tr><td><b>{h:02d}:00</b></td><td>{n}</td>"
+                f"<td class='{wcls}'>{wr:.0f}%</td>"
+                f"<td>{win}/{n - win}</td>"
+                f"<td class='{cls}'>{net:+,.2f}</td></tr>"
+            )
+    hour_table = (
+        "<table><thead><tr><th>小时</th><th>平仓笔数</th><th>胜率</th>"
+        "<th>胜/负</th><th>净盈亏 USDT</th></tr></thead><tbody>"
+        + hour_rows_html
+        + "</tbody></table>"
+    )
+
     panels = build_panels(data, result)
     subtitle = (
         f"区间 {result['start_ms']} ~ {result['end_ms']} · ticks {result['ticks']} · "
@@ -1109,6 +1179,7 @@ def main() -> int:
         .replace("__PANELS__", panels)
         .replace("__REASON_TABLE__", reason_table)
         .replace("__SUMMARY_TABLE__", summary_table)
+        .replace("__HOUR_TABLE__", hour_table)
         .replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     )
     Path(args.out).write_text(html, encoding="utf-8")
