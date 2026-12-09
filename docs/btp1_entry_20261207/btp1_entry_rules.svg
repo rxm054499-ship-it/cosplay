@@ -1,0 +1,77 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1280' height='980' viewBox='0 0 1280 980' font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">
+<defs><marker id='arr' markerWidth='9' markerHeight='9' refX='8' refY='4.5' orient='auto'><path d='M0,0 L9,4.5 L0,9 z' fill='#64748b'/></marker></defs>
+<rect width='1280' height='980' fill='#f8fafc'/>
+<text x='56.0' y='44.0' font-size='24' fill='#0f172a' text-anchor='start' font-weight='bold'>BTP1 两道新增入场决策 · 总览（2026-12-07）</text>
+<text x='56.0' y='70.0' font-size='13' fill='#475569' text-anchor='start' font-weight='normal'>目标：突破发生的同一根 K 线内尽早入场；风控仍统一用“上一箱 fib 0.5 + 1.5R”，不放大风险。</text>
+<text x='56.0' y='116.0' font-size='14' fill='#1d4ed8' text-anchor='start' font-weight='bold'>判定顺序（同一箱体只入一次）</text>
+<rect x='56' y='130' width='258' height='86' rx='10' fill='#ffffff' stroke='#0ea5e9' stroke-width='1.6'/>
+<text x='70.0' y='155.0' font-size='14' fill='#0ea5e9' text-anchor='start' font-weight='bold'>5m 箱体</text>
+<text x='70.0' y='177.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>5 根已收盘 1m</text>
+<text x='70.0' y='195.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>上沿 = max(high)</text>
+<text x='70.0' y='213.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>下沿 = min(low)</text>
+<line x1='314' y1='173' x2='356' y2='173' stroke='#64748b' stroke-width='1.6' marker-end='url(#arr)'/>
+<rect x='370' y='106' width='360' height='104' rx='10' fill='#ffffff' stroke='#7c3aed' stroke-width='1.6'/>
+<text x='384.0' y='131.0' font-size='14' fill='#7c3aed' text-anchor='start' font-weight='bold'>规则 B · 衔接箱体（优先）</text>
+<text x='384.0' y='153.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>最后一根（第 5 根）收盘越过前 4 根箱沿</text>
+<text x='384.0' y='171.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>下一根开始后 5 秒内仍在箱沿外</text>
+<text x='384.0' y='189.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>→ 立即入场，不等下一根收盘</text>
+<line x1='730' y1='158' x2='790' y2='220' stroke='#64748b' stroke-width='1.6' marker-end='url(#arr)'/>
+<rect x='370' y='232' width='360' height='104' rx='10' fill='#ffffff' stroke='#ea580c' stroke-width='1.6'/>
+<text x='384.0' y='257.0' font-size='14' fill='#ea580c' text-anchor='start' font-weight='bold'>规则 A · 监控块主力 K 线</text>
+<text x='384.0' y='279.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>价格越沿 + 实体 ≥ 0.618×箱高</text>
+<text x='384.0' y='297.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>实体/振幅 ≥ 0.618</text>
+<text x='384.0' y='315.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>→ 盘中立即入场，不等 1m 收盘</text>
+<line x1='730' y1='284' x2='790' y2='248' stroke='#64748b' stroke-width='1.6' marker-end='url(#arr)'/>
+<rect x='370' y='358' width='360' height='92' rx='10' fill='#ffffff' stroke='#2563eb' stroke-width='1.6'/>
+<text x='384.0' y='383.0' font-size='14' fill='#2563eb' text-anchor='start' font-weight='bold'>常规（保留兜底）</text>
+<text x='384.0' y='405.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>收盘确认突破</text>
+<text x='384.0' y='423.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>→ 下一根 1m 限价入场</text>
+<line x1='730' y1='404' x2='790' y2='276' stroke='#64748b' stroke-width='1.6' marker-end='url(#arr)'/>
+<rect x='790' y='170' width='434' height='126' rx='10' fill='#ffffff' stroke='#16a34a' stroke-width='1.6'/>
+<text x='804.0' y='195.0' font-size='14' fill='#16a34a' text-anchor='start' font-weight='bold'>动作：立即限价入场</text>
+<text x='804.0' y='217.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>限价 offset 1bp；60s 未成交撤单</text>
+<text x='804.0' y='235.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>同一箱体只允许 1 次（B/A/常规去重）</text>
+<text x='804.0' y='253.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>reason: btp1_box_join_entry</text>
+<text x='804.0' y='271.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>或者 btp1_main_candle_entry</text>
+<rect x='790' y='330' width='434' height='106' rx='10' fill='#ffffff' stroke='#0891b2' stroke-width='1.6'/>
+<text x='804.0' y='355.0' font-size='14' fill='#0891b2' text-anchor='start' font-weight='bold'>统一风控</text>
+<text x='804.0' y='377.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>止损 = 上一箱 fib 0.5</text>
+<text x='804.0' y='395.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>止盈 = 1.5R（reduce-only 限价）</text>
+<text x='804.0' y='413.0' font-size='11.4' fill='#334155' text-anchor='start' font-weight='normal'>保本 / 时间止损 / 指标离场照旧</text>
+<line x1='1007' y1='296' x2='1007' y2='330' stroke='#64748b' stroke-width='1.6' marker-end='url(#arr)'/>
+<text x='56.0' y='486.0' font-size='11.5' fill='#b45309' text-anchor='start' font-weight='bold'>实盘需要 1s/tick 行情才能判断“盘中实体”和“5 秒确认”；只有 1m OHLC 时，回测只能近似，不能还原盘中路径。</text>
+<text x='56.0' y='528.0' font-size='15' fill='#0f172a' text-anchor='start' font-weight='bold'>两个真实案例：新规则 vs 现行规则（BTC-USDT-SWAP · 2026-12-06 UTC+8）</text>
+<rect x='50' y='546' width='585' height='238' rx='10' fill='#ffffff' stroke='#ea580c' stroke-width='1.4'/>
+<rect x='50' y='546' width='585' height='30' rx='10' fill='#ea580c' opacity='0.10'/>
+<text x='63.0' y='566.0' font-size='13' fill='#ea580c' text-anchor='start' font-weight='bold'>00:57 · 规则 A 主力 K 线直接入场</text>
+<text x='63.0' y='596.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>上一箱 00:50–00:54：上 43,057.9 / 下 42,768.4，高 289.5</text>
+<text x='63.0' y='615.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>0.618×箱高 = 178.9 → 触发价 42,927.0 + 178.9 = 43,105.9</text>
+<text x='63.0' y='634.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>止损 = 上一箱 fib 0.5 = 42,913.15，R = 192.8</text>
+<text x='63.0' y='653.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>1.5R 止盈 = 43,395.1；00:57 最高 43,473.0 → 当根成交</text>
+<text x='63.0' y='672.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>现行：等收盘 → 00:58 开盘 43,444.5 入场，R = 556.4</text>
+<text x='63.0' y='691.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>新规则早 338.6 点入场，R 小 65%</text>
+<rect x='655' y='546' width='605' height='238' rx='10' fill='#ffffff' stroke='#7c3aed' stroke-width='1.4'/>
+<rect x='655' y='546' width='605' height='30' rx='10' fill='#7c3aed' opacity='0.10'/>
+<text x='668.0' y='566.0' font-size='13' fill='#7c3aed' text-anchor='start' font-weight='bold'>00:14 · 规则 B 衔接箱体 5 秒确认</text>
+<text x='668.0' y='596.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>箱沿 = 前 4 根最高 42,264.9；00:14 收盘 42,281.6 → 越沿</text>
+<text x='668.0' y='615.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:15 开盘 42,281.6，前 5 秒未跌回 → 直接入场</text>
+<text x='668.0' y='634.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>止损 = 整箱 fib 0.5 = 42,149.95，R = 131.7</text>
+<text x='668.0' y='653.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>1.5R 止盈 = 42,479.1；00:15 最高 42,609.9 → 当根成交</text>
+<text x='668.0' y='672.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>现行：等 00:15 收盘 → 00:16 开盘 42,467.2，R = 192.0</text>
+<text x='668.0' y='691.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>新规则早 185.6 点入场，R 小 31%</text>
+<rect x='50' y='804' width='585' height='150' rx='10' fill='#ffffff' stroke='#0ea5e9' stroke-width='1.4'/>
+<rect x='50' y='804' width='585' height='30' rx='10' fill='#0ea5e9' opacity='0.10'/>
+<text x='63.0' y='824.0' font-size='13' fill='#0ea5e9' text-anchor='start' font-weight='bold'>参数与代码落点（待实现）</text>
+<text x='63.0' y='854.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>main_candle_body_box_frac = 0.618</text>
+<text x='63.0' y='873.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>main_candle_body_amp_frac = 0.618</text>
+<text x='63.0' y='892.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>box_join_edge_bars = 4；box_join_confirm_ms = 5000</text>
+<text x='63.0' y='911.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>entry_stop_fib = 0.5（上一箱）</text>
+<text x='63.0' y='930.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>落点：types.rs / btp1.rs / schema.py / 报告原因映射</text>
+<rect x='655' y='804' width='605' height='150' rx='10' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'/>
+<rect x='655' y='804' width='605' height='30' rx='10' fill='#dc2626' opacity='0.10'/>
+<text x='668.0' y='824.0' font-size='13' fill='#dc2626' text-anchor='start' font-weight='bold'>风险与验收</text>
+<text x='668.0' y='854.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>只在大实体或边界确认时提前，避免普通小 K 线追单</text>
+<text x='668.0' y='873.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>实盘 5 秒确认依赖 1s 行情；缺数据必须 fail closed</text>
+<text x='668.0' y='892.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>回测必须用 1s 样本，1m OHLC 无法还原盘中路径</text>
+<text x='668.0' y='911.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>验收：12-06 对比净亏损 / 回撤 / 手续费 / 止损笔数</text>
+</svg>

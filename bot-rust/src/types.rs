@@ -297,6 +297,15 @@ pub struct Btp1Params {
     pub spin_trend_bars: usize,
     /// 判断“此前明显涨/跌”的累计幅度（百分数，例如 0.5 = 0.5%）。
     pub spin_trend_move_pct: f64,
+    /// 纺锤线实体/收盘价阈值（0.00075 = 0.075%）；实体小于等于它且上下影都大于实体即纺锤。
+    pub spin_body_pct: f64,
+    /// 箱体趋势最小涨跌幅（百分数，0.05 = 0.05%）：本箱收盘相对上一箱收盘不足该值不判趋势。
+    pub box_trend_min_pct: f64,
+    /// 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
+    /// 在监控块最后一根预挂沿价限价单，最后一根触碰即成交。
+    pub touch_entry_enabled: bool,
+    /// 两触入场的最小触碰次数（≥2）。
+    pub touch_min_count: usize,
     /// R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
     pub r_mode: String,
     /// 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 = 关闭）。
@@ -334,6 +343,15 @@ pub struct Btp1Params {
     pub div_min_profit_bps: f64,
     pub div_cancel_bars: usize,
     pub div_exit_offset_bps: f64,
+    /// 转折点提前离场：收盘回到上一箱体内部 + 放量 + 相对前两箱体创新极值。
+    pub reversal_exit_enabled: bool,
+    pub reversal_fib_levels: Vec<f64>,
+    pub reversal_fib_tol: f64,
+    pub reversal_vol_mult: f64,
+    pub reversal_lookback_boxes: usize,
+    pub reversal_min_profit_bps: f64,
+    pub reversal_exit_offset_bps: f64,
+    pub reversal_confirm_bars: usize,
     /// 盈利暴增后转为动态止盈（Runner）。
     pub runner_enabled: bool,
     pub runner_trigger_r: f64,
@@ -368,6 +386,14 @@ pub struct Btp1Params {
     pub time_stop_bars: usize,
     pub time_stop_runner_bars: usize,
     pub time_stop_exit_offset_bps: f64,
+    /// 量能 V 型 + 量价同时衰竭离场。
+    pub vol_shape_exit_enabled: bool,
+    pub vol_peak_ratio: f64,
+    pub vol_valley_ratio: f64,
+    pub vol_shape_max_bars: usize,
+    pub vol_shape_confirm_bars: usize,
+    /// 严格突破必须越过箱体沿的最小 bps（0 = 关闭）。
+    pub min_breakout_bps: f64,
     /// 信号在线胜率 + 叠加 + 分数凯莉仓位。
     pub signal_sizing_enabled: bool,
     pub signal_min_samples: u32,
@@ -605,6 +631,10 @@ pub mod tests_support {
             near_min_body_frac: 0.5,
             spin_trend_bars: 10,
             spin_trend_move_pct: 0.5,
+            spin_body_pct: 0.00075,
+            box_trend_min_pct: 0.05,
+            touch_entry_enabled: true,
+            touch_min_count: 2,
             r_mode: "entry_stop".into(),
             min_tp_bps: 14.0,
             fib_enabled: false,
@@ -663,6 +693,12 @@ pub mod tests_support {
             time_stop_bars: 8,
             time_stop_runner_bars: 26,
             time_stop_exit_offset_bps: 1.0,
+            vol_shape_exit_enabled: false,
+            vol_peak_ratio: 1.2,
+            vol_valley_ratio: 0.8,
+            vol_shape_max_bars: 6,
+            vol_shape_confirm_bars: 2,
+            min_breakout_bps: 0.0,
             signal_sizing_enabled: false,
             signal_min_samples: 20,
             signal_prior_alpha: 1.0,
@@ -674,6 +710,14 @@ pub mod tests_support {
             kelly_max_mult: 2.0,
             kelly_min_p_eff: 0.45,
             failed_box_threshold: 3,
+            reversal_exit_enabled: true,
+            reversal_fib_levels: vec![0.382, 0.5, 0.618],
+            reversal_fib_tol: 0.06,
+            reversal_vol_mult: 1.2,
+            reversal_lookback_boxes: 2,
+            reversal_min_profit_bps: -10_000.0,
+            reversal_exit_offset_bps: 1.0,
+            reversal_confirm_bars: 1,
             max_stack_entries: 1,
         }
     }

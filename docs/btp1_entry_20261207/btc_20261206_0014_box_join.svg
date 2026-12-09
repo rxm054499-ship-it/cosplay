@@ -1,0 +1,158 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1280' height='920' viewBox='0 0 1280 920' font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">
+<rect width='1280' height='920' fill='#f8fafc'/>
+<text x='56.0' y='40.0' font-size='23' fill='#0f172a' text-anchor='start' font-weight='bold'>BTP1 规则 B · BTC 00:14 衔接箱体 5 秒确认（2026-12-06 UTC+8）</text>
+<text x='56.0' y='66.0' font-size='13.2' fill='#475569' text-anchor='start' font-weight='normal'>箱体最后一根收盘越过前 4 根箱沿；下一根开始后 5 秒内仍在箱沿外 → 直接入场，不等下一根收盘。</text>
+<rect x='782' y='90' width='14' height='10' fill='#ef4444'/>
+<text x='802.0' y='99.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>阳线</text>
+<rect x='846' y='90' width='14' height='10' fill='#10b981'/>
+<text x='866.0' y='99.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>阴线</text>
+<rect x='910' y='91' width='14' height='9' fill='none' stroke='#0ea5e9' stroke-dasharray='4 3'/>
+<text x='930.0' y='99.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>箱体 / 箱沿</text>
+<line x1='1030' y1='95' x2='1052' y2='95' stroke='#f97316' stroke-width='2' stroke-dasharray='5 4'/>
+<text x='1058.0' y='99.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>默认止损 fib 0.5</text>
+<line x1='782' y1='114' x2='804' y2='114' stroke='#7c3aed' stroke-width='2' stroke-dasharray='5 4'/>
+<text x='810.0' y='118.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>触发价</text>
+<line x1='870' y1='114' x2='892' y2='114' stroke='#16a34a' stroke-width='2' stroke-dasharray='2 4'/>
+<text x='898.0' y='118.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal'>1.5R 止盈</text>
+<text x='994.0' y='118.0' font-size='11' fill='#64748b' text-anchor='start' font-weight='normal'>三角 = 入场方向</text>
+<line x1='90' y1='525.6' x2='1210' y2='525.6' stroke='#e8eef6'/>
+<text x='82.0' y='529.6' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,030</text>
+<line x1='90' y1='472.6' x2='1210' y2='472.6' stroke='#e8eef6'/>
+<text x='82.0' y='476.6' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,120</text>
+<line x1='90' y1='419.6' x2='1210' y2='419.6' stroke='#e8eef6'/>
+<text x='82.0' y='423.6' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,210</text>
+<line x1='90' y1='366.5' x2='1210' y2='366.5' stroke='#e8eef6'/>
+<text x='82.0' y='370.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,300</text>
+<line x1='90' y1='313.5' x2='1210' y2='313.5' stroke='#e8eef6'/>
+<text x='82.0' y='317.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,390</text>
+<line x1='90' y1='260.5' x2='1210' y2='260.5' stroke='#e8eef6'/>
+<text x='82.0' y='264.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,480</text>
+<line x1='90' y1='207.5' x2='1210' y2='207.5' stroke='#e8eef6'/>
+<text x='82.0' y='211.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,570</text>
+<line x1='90' y1='154.5' x2='1210' y2='154.5' stroke='#e8eef6'/>
+<text x='82.0' y='158.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal'>42,660</text>
+<rect x='90' y='134' width='1120' height='436' fill='none' stroke='#cbd5e1'/>
+<rect x='353.5' y='134' width='329.4' height='436' fill='#0ea5e9' opacity='0.10'/>
+<text x='518.2' y='150.0' font-size='10' fill='#0ea5e9' text-anchor='middle' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>箱体 00:10–00:14</text>
+<rect x='682.9' y='134' width='329.4' height='436' fill='#16a34a' opacity='0.10'/>
+<text x='847.6' y='150.0' font-size='10' fill='#16a34a' text-anchor='middle' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>下一箱体 00:15–00:19</text>
+<rect x='617.1' y='134' width='65.9' height='436' fill='#f59e0b' opacity='0.10'/>
+<rect x='682.9' y='134' width='65.9' height='436' fill='#f59e0b' opacity='0.10'/>
+<rect x='355.5' y='366.6' width='325.4' height='176.6' fill='#0ea5e9' opacity='0.06' stroke='#0ea5e9' stroke-width='1.3' stroke-dasharray='5 4'/>
+<text x='359.5' y='360.6' font-size='10.5' fill='#0ea5e9' text-anchor='start' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>00:10 箱体 上 42,299.9 / 下 42,000.0（高 299.9）</text>
+<line x1='68' y1='366.6' x2='68' y2='543.2' stroke='#0ea5e9' stroke-width='1.2'/>
+<line x1='64' y1='366.6' x2='72' y2='366.6' stroke='#0ea5e9' stroke-width='1.2'/>
+<line x1='64' y1='543.2' x2='72' y2='543.2' stroke='#0ea5e9' stroke-width='1.2'/>
+<line x1='122.9' y1='387.2' x2='1177.1' y2='387.2' stroke='#0ea5e9' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='192.8' y='381.2' font-size='10.3' fill='#0ea5e9' text-anchor='start' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>箱沿（前 4 根最高）42,264.9</text>
+<line x1='122.9' y1='543.2' x2='1177.1' y2='543.2' stroke='#0ea5e9' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='1173.1' y='538.2' font-size='10.3' fill='#0ea5e9' text-anchor='end' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>箱体下沿 42,000.0</text>
+<line x1='122.9' y1='454.9' x2='1177.1' y2='454.9' stroke='#f97316' stroke-width='1.5' stroke-dasharray='6 4'/>
+<text x='1173.1' y='449.9' font-size='10.3' fill='#f97316' text-anchor='end' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>整箱 fib 0.5 = 42,149.9（默认止损）</text>
+<line x1='715.9' y1='261.1' x2='1177.1' y2='261.1' stroke='#16a34a' stroke-width='1.5' stroke-dasharray='2 4'/>
+<text x='1173.1' y='256.1' font-size='10.3' fill='#16a34a' text-anchor='end' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>1.5R 止盈 42,479.1</text>
+<text x='90.0' y='594.0' font-size='11' fill='#64748b' text-anchor='start' font-weight='normal'>成交量（1m）</text>
+<line x1='122.9' y1='326.7' x2='122.9' y2='494.5' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='115.4' y='403.4' width='15.0' height='66.8' fill='#ef4444'/>
+<rect x='115.4' y='628.6' width='15.0' height='47.4' fill='#ef4444' opacity='0.5'/>
+<line x1='188.8' y1='392.6' x2='188.8' y2='478.9' stroke='#10b981' stroke-width='1.4'/>
+<rect x='181.3' y='403.3' width='15.0' height='68.3' fill='#10b981'/>
+<rect x='181.3' y='663.4' width='15.0' height='12.6' fill='#10b981' opacity='0.5'/>
+<line x1='254.7' y1='435.5' x2='254.7' y2='520.6' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='247.2' y='442.0' width='15.0' height='29.4' fill='#ef4444'/>
+<rect x='247.2' y='651.2' width='15.0' height='24.8' fill='#ef4444' opacity='0.5'/>
+<line x1='320.6' y1='396.1' x2='320.6' y2='450.1' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='313.1' y='428.7' width='15.0' height='13.3' fill='#ef4444'/>
+<rect x='313.1' y='660.4' width='15.0' height='15.6' fill='#ef4444' opacity='0.5'/>
+<line x1='386.5' y1='391.3' x2='386.5' y2='474.9' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='379.0' y='410.5' width='15.0' height='18.4' fill='#ef4444'/>
+<rect x='379.0' y='662.9' width='15.0' height='13.1' fill='#ef4444' opacity='0.5'/>
+<line x1='452.4' y1='392.5' x2='452.4' y2='448.1' stroke='#10b981' stroke-width='1.4'/>
+<rect x='444.9' y='410.4' width='15.0' height='8.6' fill='#10b981'/>
+<rect x='444.9' y='667.9' width='15.0' height='8.1' fill='#10b981' opacity='0.5'/>
+<line x1='518.2' y1='387.2' x2='518.2' y2='484.3' stroke='#10b981' stroke-width='1.4'/>
+<rect x='510.7' y='419.0' width='15.0' height='63.6' fill='#10b981'/>
+<rect x='510.7' y='622.2' width='15.0' height='53.8' fill='#10b981' opacity='0.5'/>
+<line x1='584.1' y1='455.8' x2='584.1' y2='543.2' stroke='#10b981' stroke-width='1.4'/>
+<rect x='576.6' y='482.6' width='15.0' height='50.3' fill='#10b981'/>
+<rect x='576.6' y='627.9' width='15.0' height='48.1' fill='#10b981' opacity='0.5'/>
+<line x1='650.0' y1='366.6' x2='650.0' y2='539.8' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='642.5' y='377.4' width='15.0' height='155.8' fill='#ef4444'/>
+<rect x='642.5' y='628.5' width='15.0' height='47.5' fill='#ef4444' opacity='0.5'/>
+<line x1='715.9' y1='184.0' x2='715.9' y2='381.2' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='708.4' y='268.1' width='15.0' height='109.3' fill='#ef4444'/>
+<rect x='708.4' y='602.0' width='15.0' height='74.0' fill='#ef4444' opacity='0.5'/>
+<line x1='781.8' y1='211.8' x2='781.8' y2='323.1' stroke='#10b981' stroke-width='1.4'/>
+<rect x='774.3' y='268.1' width='15.0' height='27.5' fill='#10b981'/>
+<rect x='774.3' y='652.8' width='15.0' height='23.2' fill='#10b981' opacity='0.5'/>
+<line x1='847.6' y1='280.7' x2='847.6' y2='477.8' stroke='#10b981' stroke-width='1.4'/>
+<rect x='840.1' y='295.5' width='15.0' height='122.3' fill='#10b981'/>
+<rect x='840.1' y='641.6' width='15.0' height='34.4' fill='#10b981' opacity='0.5'/>
+<line x1='913.5' y1='361.7' x2='913.5' y2='468.8' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='906.0' y='364.6' width='15.0' height='53.2' fill='#ef4444'/>
+<rect x='906.0' y='654.4' width='15.0' height='21.6' fill='#ef4444' opacity='0.5'/>
+<line x1='979.4' y1='160.8' x2='979.4' y2='369.0' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='971.9' y='287.3' width='15.0' height='77.3' fill='#ef4444'/>
+<rect x='971.9' y='610.3' width='15.0' height='65.7' fill='#ef4444' opacity='0.5'/>
+<line x1='1045.3' y1='251.9' x2='1045.3' y2='331.9' stroke='#ef4444' stroke-width='1.4'/>
+<rect x='1037.8' y='254.6' width='15.0' height='32.7' fill='#ef4444'/>
+<rect x='1037.8' y='661.0' width='15.0' height='15.0' fill='#ef4444' opacity='0.5'/>
+<line x1='1111.2' y1='239.5' x2='1111.2' y2='322.0' stroke='#10b981' stroke-width='1.4'/>
+<rect x='1103.7' y='254.6' width='15.0' height='1.3' fill='#10b981'/>
+<rect x='1103.7' y='661.0' width='15.0' height='15.0' fill='#10b981' opacity='0.5'/>
+<line x1='1177.1' y1='255.9' x2='1177.1' y2='344.0' stroke='#10b981' stroke-width='1.4'/>
+<rect x='1169.6' y='256.0' width='15.0' height='30.7' fill='#10b981'/>
+<rect x='1169.6' y='660.4' width='15.0' height='15.6' fill='#10b981' opacity='0.5'/>
+<line x1='90' y1='676' x2='1210' y2='676' stroke='#cbd5e1'/>
+<text x='122.9' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:06</text>
+<text x='254.7' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:08</text>
+<text x='386.5' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:10</text>
+<text x='518.2' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:12</text>
+<text x='650.0' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:14</text>
+<text x='781.8' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:16</text>
+<text x='913.5' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:18</text>
+<text x='1045.3' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:20</text>
+<text x='1177.1' y='592.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal'>00:22</text>
+<circle cx='650.0' cy='366.6' r='4.2' fill='#b45309' stroke='#ffffff' stroke-width='1.4'/>
+<text x='650.0' y='340.6' font-size='10.3' fill='#b45309' text-anchor='middle' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>00:14 收盘破沿 42,281.6</text>
+<circle cx='650.0' cy='539.8' r='4.2' fill='#b45309' stroke='#ffffff' stroke-width='1.4'/>
+<text x='664.0' y='553.8' font-size='10.3' fill='#b45309' text-anchor='start' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>最低 42,005.9</text>
+<circle cx='715.9' cy='184.0' r='4.2' fill='#15803d' stroke='#ffffff' stroke-width='1.4'/>
+<text x='729.9' y='176.0' font-size='10.3' fill='#15803d' text-anchor='start' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>00:15 最高 42,609.9 → 止盈</text>
+<polygon points='715.9,374.4 708.9,362.4 722.9,362.4' fill='#16a34a' stroke='#ffffff' stroke-width='1'/>
+<text x='987.4' y='367.4' font-size='10.5' fill='#15803d' text-anchor='start' font-weight='bold' paint-order='stroke' stroke='#ffffff' stroke-width='3.2' stroke-linejoin='round'>00:15 确认入场 42,281.6</text>
+<text x='56.0' y='700.0' font-size='11' fill='#64748b' text-anchor='start' font-weight='normal'>蓝色 = 箱体；绿色 = 下一箱体；黄色 = 边界 K 线；紫色虚线 = 触发/入场价；橙色虚线 = 默认止损。</text>
+<rect x='50' y='716' width='290' height='196' rx='10' fill='#ffffff' stroke='#0ea5e9' stroke-width='1.4'/>
+<rect x='50' y='716' width='290' height='30' rx='10' fill='#0ea5e9' opacity='0.10'/>
+<text x='63.0' y='736.0' font-size='13' fill='#0ea5e9' text-anchor='start' font-weight='bold'>① 箱体与箱沿</text>
+<text x='63.0' y='766.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:10–00:14：上 42,299.9 / 下 42,000.0</text>
+<text x='63.0' y='785.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>触发箱沿 = 前 4 根最高 42,264.9</text>
+<text x='63.0' y='804.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>整箱最高 42,299.9（收盘后才确定）</text>
+<text x='63.0' y='823.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>整箱 fib 0.5 = 42,149.9 → 默认止损</text>
+<rect x='360' y='716' width='290' height='196' rx='10' fill='#ffffff' stroke='#7c3aed' stroke-width='1.4'/>
+<rect x='360' y='716' width='290' height='30' rx='10' fill='#7c3aed' opacity='0.10'/>
+<text x='373.0' y='736.0' font-size='13' fill='#7c3aed' text-anchor='start' font-weight='bold'>② 00:14 / 00:15 触发</text>
+<text x='373.0' y='766.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:14 最后一根收盘 42,281.6</text>
+<text x='373.0' y='785.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>&gt; 箱沿 42,264.9 → 边界突破成立</text>
+<text x='373.0' y='804.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:15 开盘 42,281.6 &gt; 箱沿</text>
+<text x='373.0' y='823.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:15 前 5 秒未跌回 → 直接入场</text>
+<text x='373.0' y='842.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>不等 00:15 收盘，也不等 00:16</text>
+<rect x='670' y='716' width='290' height='196' rx='10' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'/>
+<rect x='670' y='716' width='290' height='30' rx='10' fill='#16a34a' opacity='0.10'/>
+<text x='683.0' y='736.0' font-size='13' fill='#16a34a' text-anchor='start' font-weight='bold'>③ 入场与风控</text>
+<text x='683.0' y='766.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>入场 42,281.6（现价限价 ±1bp）</text>
+<text x='683.0' y='785.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>止损 42,149.9（整箱 fib 0.5）</text>
+<text x='683.0' y='804.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>R = 131.7</text>
+<text x='683.0' y='823.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>1.5R 止盈 = 42,479.1</text>
+<text x='683.0' y='842.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:15 最高 42,609.9 → 当根止盈</text>
+<text x='683.0' y='861.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>最高约 2.5R</text>
+<rect x='980' y='716' width='290' height='196' rx='10' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'/>
+<rect x='980' y='716' width='290' height='30' rx='10' fill='#dc2626' opacity='0.10'/>
+<text x='993.0' y='736.0' font-size='13' fill='#dc2626' text-anchor='start' font-weight='bold'>④ 对比现行规则</text>
+<text x='993.0' y='766.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>现行：等 00:15 收盘确认 → 00:16 开盘</text>
+<text x='993.0' y='785.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>入场 42,467.2</text>
+<text x='993.0' y='804.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>止损用突破 K 线低 42,275.2</text>
+<text x='993.0' y='823.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>R = 192.0，1.5R TP = 42,755.2</text>
+<text x='993.0' y='842.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>00:15–00:19 最高 42,649.4 → TP 未达</text>
+<text x='993.0' y='861.0' font-size='11.3' fill='#334155' text-anchor='start' font-weight='normal'>新规则早 185.6 点，R 小 31%</text>
+</svg>

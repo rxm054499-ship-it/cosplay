@@ -24,17 +24,67 @@ BOX_MS = 5 * BAR_MS
 TF15_MS = 15 * BAR_MS
 HOUR_MS = 60 * BAR_MS
 
-# 箱体类型：0 严格突破 / 1 近突破 / 2 含纺锤线 / 3 无信号
-KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE = 0, 1, 2, 3
-KIND_CN = ("严格突破", "近突破", "纺锤否决", "无信号")
-KIND_COLORS = ["#0ea5e9", "#f59e0b", "#7c3aed", "#94a3b8"]
+# 箱体类型：0 严格突破 / 1 近突破 / 2 纺锤单侧否决 / 3 无信号 / 4 末根破沿 / 5 两者并存
+KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE, KIND_LAST, KIND_BOTH = 0, 1, 2, 3, 4, 5
+KIND_CN = (
+    "严格突破",
+    "近突破",
+    "纺锤单侧否决",
+    "无信号",
+    "末根破沿",
+    "纺锤单侧否决 + 末根破沿",
+)
+KIND_COLORS = ["#0ea5e9", "#f59e0b", "#7c3aed", "#94a3b8", "#0d9488", "#6d28d9"]
 # 开仓委托 reason -> 报告里的入场方式
 ENTRY_MODE_CN = {
     "btp1_entry": "突破开仓",
     "btp1_pred_entry": "预测开仓",
     "btp1_fib_entry": "回踩开仓",
     "btp1_rebreak_entry": "再突破开仓",
+    "btp1_touch_entry": "触碰开仓",
 }
+# 平仓 / 决策 reason -> 中文含义；表格统一显示“中文（code）”，便于对照日志。
+REASON_CN = {
+    "btp1_entry": "突破开仓：监控块收盘突破箱体沿",
+    "btp1_pred_entry": "预测开仓：箱体沿附近提前挂单",
+    "btp1_fib_entry": "回踩开仓：突破后回踩斐波那契位入场",
+    "btp1_rebreak_entry": "再突破开仓：回踩后再次突破入场",
+    "btp1_touch_entry": "触碰开仓：两次触沿后预挂沿价限价，最后一根触碰即成交",
+    "btp1_touch_ambiguous": "两触方向不明：上下沿触碰次数都达标，跳过",
+    "btp1_touch_veto": "两触被否决：触沿方向正是纺锤单侧否决侧",
+    "btp1_monitor_spin_watch": "监控块纺锤：记录反转观察方向，不放弃整箱",
+    "btp1_reversal_confirmed": "反转确认：逆势侧收盘突破，覆盖初始否决",
+    "btp1_tp": "止盈：到 1.5R 目标价成交",
+    "btp1_sl": "初始止损：突破 K 线另一端被击穿",
+    "btp1_sl_be": "保本止损：浮盈后止损上移到保本价，回撤触发",
+    "btp1_be_exit": "保本离场：浮盈后价格反抽越过保本价，市价平仓",
+    "btp1_force_exit": "强制离场：止损/止盈无法推导或风控兜底",
+    "btp1_time_stop": "时间止损：持仓超过设定根数仍未走出，市价离场",
+    "btp1_rsi_spike_exit": "RSI 尖峰离场：RSI 连续峰谷反转，提前落袋",
+    "btp1_indicator_exit": "指标极值离场：RSI 与 KDJ 共振过热，提前止盈",
+    "btp1_runner_extreme_exit": "Runner 极值离场：追踪段出现指标极值，提前离场",
+    "btp1_runner_stall_exit": "Runner 停滞离场：下一箱体峰值不再抬高，提前离场",
+    "btp1_divergence_exit": "背离离场：价格创新高/低但 RSI 未同步，提前离场",
+    "btp1_reversal_exit": "转折点提前离场：收盘回到箱体 fib 位 + 放量 + 相对前两箱体创新极值",
+    "btp1_gravity_boost": "重力节点加仓：前两根 15m 箱体被刺破，信号加权",
+    "btp1_indicator_exit_place": "指标离场挂单：挂出或重挂提前离场单",
+}
+SIDE_CN = {"long": "多", "short": "空", "-": "无方向"}
+
+
+def reason_label(code: str) -> str:
+    """reason code -> “中文含义（code）”；未知 code 原样返回。"""
+    text = REASON_CN.get(code)
+    return f"{text}（{code}）" if text else code
+
+
+def decision_label(key: str) -> str:
+    """决策 key（symbol|side|code）-> 可读中文，保留币种与方向。"""
+    parts = key.split("|")
+    if len(parts) == 3:
+        symbol, side, code = parts
+        return f"{symbol} · {SIDE_CN.get(side, side)} · {reason_label(code)}"
+    return reason_label(key)
 
 
 class QuietLog:
@@ -111,25 +161,61 @@ def good_bar(bar: dict) -> bool:
     return o > 0 and h > 0 and low > 0 and c > 0 and h >= low
 
 
-def spinning_top(bar: dict) -> bool:
-    """与 Rust is_spinning_top 同口径：实体 ≤10% 全幅，上下影各 ≥30%。"""
+def spinning_top(bar: dict, body_pct: float = 0.00075) -> bool:
+    """与 Rust is_spinning_top 同口径：实体/收盘价 ≤ body_pct，且上下影都大于实体。"""
     if not good_bar(bar):
         return False
     h = float(bar["high"])
     low = float(bar["low"])
     o = float(bar["open"])
     c = float(bar["close"])
-    rng = h - low
     body = abs(c - o)
-    if not rng > 0 or body <= 0:
+    if not body_pct > 0:
         return False
     upper_shadow = h - max(o, c)
     lower_shadow = min(o, c) - low
-    return body / rng <= 0.10 and upper_shadow / rng >= 0.30 and lower_shadow / rng >= 0.30
+    return body / c <= body_pct and upper_shadow > body and lower_shadow > body
 
 
-def classify_box(block: list[dict], monitor: list[dict], p: dict) -> int:
-    """按 Rust 口径把 5m 箱体分成：严格突破 / 近突破 / 含纺锤线 / 无信号。"""
+def box_spin_veto(block: list[dict], prev_block: list[dict], p: dict) -> bool:
+    """修订后的箱体规则：本箱收盘相对上一完整箱涨跌 ≥ 阈值，且本箱含纺锤 → 单侧否决。
+
+    旧口径“整箱永远否决空”已废弃；这里只标记真正会触发单侧否决的箱体。
+    """
+    if len(prev_block) != 5 or not all(good_bar(b) for b in block + prev_block):
+        return False
+    prev_close = float(prev_block[-1]["close"])
+    close = float(block[-1]["close"])
+    if prev_close <= 0 or close <= 0:
+        return False
+    pct = (close / prev_close - 1.0) * 100.0
+    min_pct = float(p.get("box_trend_min_pct") or 0.0)
+    if abs(pct) < min_pct:
+        return False
+    body_pct = float(p.get("spin_body_pct") or 0.00075)
+    return any(spinning_top(b, body_pct) for b in block)
+
+
+def last_bar_breaks_prev_edge(block: list[dict], prev_block: list[dict]) -> bool:
+    """箱体内最后一根 K 线收盘突破上一箱沿（“突破”用收盘；“触碰”另算）。"""
+    if len(prev_block) != 5 or not all(good_bar(b) for b in block + prev_block):
+        return False
+    prev_up = max(float(b["high"]) for b in prev_block)
+    prev_low = min(float(b["low"]) for b in prev_block)
+    close = float(block[-1]["close"])
+    return close > prev_up or close < prev_low
+
+
+def classify_box(block: list[dict], prev_block: list[dict], monitor: list[dict], p: dict) -> int:
+    """箱体类型：先看修订后的纺锤单侧否决 / 末根破沿，再看严格突破 / 近突破。"""
+    spin_veto = box_spin_veto(block, prev_block, p)
+    last_break = last_bar_breaks_prev_edge(block, prev_block)
+    # 纺锤单侧否决是第一优先级；与末根破沿并存时用合并标签。
+    if spin_veto:
+        return KIND_BOTH if last_break else KIND_SPIN
+    if last_break:
+        return KIND_LAST
+
     up = max(float(b["high"]) for b in block)
     low = min(float(b["low"]) for b in block)
     tol = float(p.get("near_breakout_bps") or 0.0) / 10_000.0
@@ -166,8 +252,6 @@ def classify_box(block: list[dict], monitor: list[dict], p: dict) -> int:
                 break
         if touched:
             return KIND_NEAR
-    if any(spinning_top(b) for b in block):
-        return KIND_SPIN
     return KIND_NONE
 
 
@@ -208,7 +292,12 @@ def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list
                 break
             monitor.append(bars[j])
             j += 1
-        kind = classify_box(block, monitor, p)
+        prev_block = bars[i - 5 : i] if i >= 5 else []
+        if prev_block and any(
+            int(b["ts_ms"]) != ts - (5 - k) * BAR_MS for k, b in enumerate(prev_block)
+        ):
+            prev_block = []
+        kind = classify_box(block, prev_block, monitor, p)
         raw.append([ts, mon_end, up, low, kind])
 
     # 每笔开仓只归属一个箱体：监控窗口重叠时取 mon_end 最近（最大）的那个，避免重复标注。
@@ -368,6 +457,17 @@ def build_symbol_data(
             )
             close_net[int(f["ts_ms"])] = net
             opened = None
+    # 未平仓也画一条真实委托价横线，终点取图表最后一根。
+    if opened is not None:
+        end_ts = int(bars[-1]["ts_ms"]) if bars else int(opened["ts_ms"])
+        links.append(
+            [
+                int(opened["ts_ms"]),
+                end_ts,
+                float(opened.get("price") or 0.0),
+                0.0,
+            ]
+        )
 
     fill_rows = []
     for f in sym_fills:
@@ -557,12 +657,17 @@ td:first-child{text-align:left}
   <b>5m 箱体</b>
   <span><i class='sq' style='border-color:#0ea5e9;background:rgba(14,165,233,.08)'></i>严格突破</span>
   <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破</span>
-  <span><i class='sq' style='border-color:#7c3aed;background:rgba(124,58,237,.08)'></i>含纺锤线</span>
+  <span><i class='sq' style='border-color:#7c3aed;background:rgba(124,58,237,.08)'></i>纺锤单侧否决（箱体相对上一箱趋势 + 纺锤）</span>
+  <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿</span>
+  <span><i class='sq' style='border-color:#6d28d9;background:rgba(109,40,217,.08)'></i>两者并存（纺锤否决优先）</span>
   <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号</span>
   <b>重力节点</b>
   <span><i class='sq' style='border-color:#db2777;background:rgba(219,39,119,.06)'></i>前两根已收盘 15m 合并大箱体</span>
   <b>标记</b>
   <span><i class='tri'></i>开仓（按箱体类型着色）</span>
+  <span><i class='sq' style='border-color:#16a34a;border-style:dashed'></i>开仓委托价（多绿/空红虚线）</span>
+  <span><i class='sq' style='border-color:#f97316;border-style:dashed'></i>预设止损/止盈（橙虚线）</span>
+  <span><i class='sq' style='border-color:#2563eb;border-style:solid'></i>决策修正离场线（彩色实线）</span>
   <span><i class='dot' style='background:#16a34a'></i>止盈</span>
   <span><i class='dot' style='background:#dc2626'></i>止损</span>
   <span><i class='dot' style='background:#2563eb'></i>保本</span>
@@ -573,15 +678,15 @@ td:first-child{text-align:left}
 __PANELS__
 <section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
 <section class='panel'><div class='head'><h2>规则触发汇总</h2></div>__SUMMARY_TABLE__</section>
-<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/纺锤线按 Rust btp1 同口径分类，开仓箱体加粗。箱体内横线=该箱体触发的决策：蓝=严格突破、橙=近突破、紫=纺锤否决、灰=无信号；若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式（突破/预测/回踩）。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
+<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/纺锤线按 Rust btp1 同口径分类，开仓箱体加粗。箱体内横线=该箱体触发的决策：蓝=严格突破、橙=近突破、紫=纺锤否决、灰=无信号；若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式（突破/预测/回踩）。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
 <script>
 const DATA=__DATA__;
 const STATE={};
 const TF={'1m':60000,'5m':300000,'15m':900000};
-const KIND_COLORS=['#0ea5e9','#f59e0b','#7c3aed','#94a3b8'];
-const KIND_CN=['严格突破','近突破','纺锤否决','无信号'];
+const KIND_COLORS=['#0ea5e9','#f59e0b','#7c3aed','#94a3b8','#0d9488','#6d28d9'];
+const KIND_CN=['严格突破','近突破','纺锤单侧否决','无信号','末根破沿','纺锤单侧否决 + 末根破沿'];
 const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
-  btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',hard_stop_loss:'#111827'};
+  btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
 const VBOT=KTOP+KH;
 function fmtTime(t){const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -597,6 +702,35 @@ function clampWin(sym){
 }
 function line(parts,x1,y1,x2,y2,stroke,w,dash,op){parts.push('<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+stroke+'" stroke-width="'+(w||1)+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' opacity="'+(op==null?1:op)+'"/>')}
 function text(parts,x,y,s,anchor,fill,size,weight){parts.push('<text x="'+x+'" y="'+y+'" text-anchor="'+(anchor||'middle')+'" font-size="'+(size||10)+'" fill="'+(fill||'#94a3b8')+'"'+(weight?' font-weight="'+weight+'"':'')+'>'+s+'</text>')}
+function presetFor(d,entryTs,side,entryPx,reason){
+  let best=null;
+  for(const bx of d.boxes){if(bx[1]<=entryTs&&entryTs<=bx[1]+7*60000){if(!best||bx[0]>best[0])best=bx}}
+  if(!best)return null;
+  let bi=-1;
+  if(reason==='btp1_touch_entry'){
+    // 两触入场：K 线本身不是收盘突破，止损取入场前一根的 low/high。
+    bi=lowerBound(d.bars,entryTs)-1;
+  }else{
+    for(let i=lowerBound(d.bars,best[1]);i<d.bars.length&&d.bars[i][0]<=entryTs;i++){
+      const c=d.bars[i][4];
+      if((side==='long'&&c>best[2])||(side==='short'&&c<best[3])){bi=i;break}
+    }
+  }
+  if(bi<0||bi>=d.bars.length)return null;
+  let stop=side==='long'?d.bars[bi][3]:d.bars[bi][2];
+  if((side==='long'&&entryPx<=stop)||(side==='short'&&entryPx>=stop)){if(bi>0)stop=side==='long'?d.bars[bi-1][3]:d.bars[bi-1][2]}
+  const r=Math.abs(entryPx-stop);if(!(r>0))return null;
+  return {stop:stop,tp:side==='long'?entryPx+1.5*r:entryPx-1.5*r,boxStart:best[0]};
+}
+function beTriggerTs(d,entryTs,closeTs,side,entryPx,r){
+  const i0=lowerBound(d.bars,entryTs),i1=lowerBound(d.bars,closeTs);
+  for(let i=i0;i<i1;i++){if(side==='long'?d.bars[i][2]>=entryPx+1.2*r:d.bars[i][3]<=entryPx-1.2*r)return d.bars[i][0]}
+  return null;
+}
+function modStartTs(d,closeTs){
+  const ci=Math.max(0,Math.min(lowerBound(d.bars,closeTs)-1,d.bars.length-1));
+  return d.bars[Math.max(0,ci-2)][0];
+}
 function render(sym){
   const d=DATA[sym],s=STATE[sym],tfMs=TF[s.tf],bars=barsFor(d,sym);
   const ws0=clampWin(sym),we0=ws0+s.winMs;
@@ -662,7 +796,7 @@ function render(sym){
     line(parts,x1,y(up),x3,y(up),col,w,hot?'4 3':'6 5',op);
     line(parts,x1,y(low),x3,y(low),col,w,hot?'4 3':'6 5',op);
     const ym=(y(up)+y(low))/2;
-    parts.push('<g><title>'+fmtTime(bs)+' 箱体 · '+label+'</title><line x1="'+x1+'" x2="'+x2+'" y1="'+ym+'" y2="'+ym+'" stroke="'+dc+'" stroke-width="'+(hot?2.6:1.5)+'"'+(hot?'':' stroke-dasharray="2 2"')+' opacity="'+(hot?0.95:0.72)+'"/></g>');
+    // 箱体内不再画通用决策横线；横线只保留真实开仓委托价（由 links/fills 绘制）。
     if(x2-x1>44){
       const shortLab=label.indexOf(' → ')>=0?label.split(' → ')[1]:label;
       if(x2-x1>shortLab.length*9.5){
@@ -670,10 +804,55 @@ function render(sym){
       }
     }
   }
-  for(const lk of d.links){const [ot,ct,pr,net]=lk;
+  for(const lk of d.links){
+    const ot=lk[0],ct=lk[1],pr=lk[2];
     if(ct<ws0||ot>=we0)continue;
-    const col=net>=0?'#16a34a':'#dc2626';
-    line(parts,tx(ot),y(pr),tx(ct),y(pr),col,1.2,'2 3',0.45);
+    const cf0=d.fills.find(f=>f[0]===ct&&f[2]===0);
+    // 开仓 fill 的时间戳可能是该根开盘，链接里存的是成交时刻，允许 1 根内的偏移。
+    const of0=d.fills.find(f=>f[2]===1&&f[0]<=ot&&ot-f[0]<=180000&&Math.abs(f[3]-pr)<1e-6);
+    const side=cf0?cf0[1]:(of0?of0[1]:'long'),ecol=side==='long'?'#16a34a':'#dc2626';
+    const ef=of0;
+    const startTs=ef?ef[0]:ot;
+    parts.push('<g><title>'+fmtTime(startTs)+' 开仓委托价 '+fmtP(pr)+' · '+(side==='long'?'多':'空')+'</title><line x1="'+tx(startTs)+'" x2="'+tx(ct)+'" y1="'+y(pr)+'" y2="'+y(pr)+'" stroke="'+ecol+'" stroke-width="2.2" stroke-dasharray="6 3" opacity="0.95"/></g>');
+    const ps=ef?presetFor(d,startTs,side,pr,ef[5]):null;
+    if(ps){
+      const x1=Math.max(tx(startTs),L),x2=Math.min(tx(ct),L+PW);
+      if(x2>x1){
+        line(parts,x1,y(ps.stop),x2,y(ps.stop),'#f97316',2,'6 4',0.9);
+        line(parts,x1,y(ps.tp),x2,y(ps.tp),'#f97316',2,'6 4',0.9);
+        if(x2-x1>40){text(parts,x2-2,y(ps.stop)-4,'SL','end','#c2410c',9,'700');text(parts,x2-2,y(ps.tp)+10,'TP','end','#c2410c',9,'700')}
+      }
+    }
+    const cf=cf0;
+    if(cf&&cf[5]&&cf[5]!=='btp1_tp'&&cf[5]!=='btp1_sl'){
+      const mcol=EXIT_COLORS[cf[5]]||'#64748b';
+      let start=modStartTs(d,ct),mpx=cf[3];
+      if(ps&&(cf[5]==='btp1_sl_be'||cf[5]==='btp1_be_exit')){
+        mpx=side==='long'?pr*1.003:pr*0.997;
+        const bt=beTriggerTs(d,startTs,ct,side,pr,Math.abs(pr-ps.stop));
+        if(bt)start=bt;
+      }
+      const mx1=Math.max(tx(start),L),mx2=Math.min(tx(ct),L+PW);
+      if(mx2>mx1)line(parts,mx1,y(mpx),mx2,y(mpx),mcol,2.6,null,0.95);
+    }
+  }
+  // 每笔开仓单独补画委托价 + 预设 SL/TP，保证 stacking / 未平仓也能看见。
+  for(const f of d.fills){
+    if(f[2]!==1)continue;
+    const ot=f[0],side=f[1],pr=f[3];
+    let ct=d.end;
+    for(const g of d.fills){if(g[2]===0&&g[1]===side&&g[0]>=ot){ct=g[0];break}}
+    if(ct<ws0||ot>=we0)continue;
+    const ecol=side==='long'?'#16a34a':'#dc2626';
+    parts.push('<line x1="'+tx(ot)+'" x2="'+tx(ct)+'" y1="'+y(pr)+'" y2="'+y(pr)+'" stroke="'+ecol+'" stroke-width="2.2" stroke-dasharray="6 3" opacity="0.95"/>');
+    const ps=presetFor(d,ot,side,pr,f[5]);
+    if(ps){
+      const x1=Math.max(tx(ot),L),x2=Math.min(tx(ct),L+PW);
+      if(x2>x1){
+        line(parts,x1,y(ps.stop),x2,y(ps.stop),'#f97316',2,'6 4',0.75);
+        line(parts,x1,y(ps.tp),x2,y(ps.tp),'#f97316',2,'6 4',0.75);
+      }
+    }
   }
   for(const b of vis){const ts=b[0],o=b[1],h=b[2],l=b[3],c=b[4],v=b[5];const up=c>=o;
     const col=up?'#16a34a':'#dc2626',xc=tx(ts+tfMs/2);
@@ -721,7 +900,7 @@ function render(sym){
 }
 function init(sym){
   const d=DATA[sym],first=d.first||d.start;
-  STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,show:[true,true,true,false],grav:true};
+  STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,show:[true,true,true,false,true,true],grav:true};
   const svg=document.getElementById('svg-'+sym),tip=document.getElementById('tip-'+sym);
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
     const px=(e.clientX-r.left)/r.width*W;if(px<L||px>L+PW)return;
@@ -743,16 +922,16 @@ function init(sym){
     const t=s.ws0+(px-L)/PW*(s.we0-s.ws0);
     const i=Math.max(0,Math.min(lowerBound(bars,t+1)-1,bars.length-1)),b=bars[i];
     if(!b)return;
-    const up=b[4]>=b[1],chg=b[4]-b[1];
+    const up=b[4]>=b[1],chg=b[4]-b[1],amp=b[2]-b[3];
     const iEnd=Math.max(0,Math.min(lowerBound(d.ind,b[0]+tfMs)-1,d.ind.length-1));
     const ind=d.ind[iEnd]||[b[0],null,null,null,null,null,null];
     const fmt=v=>v==null?'—':Number(v).toFixed(1);
-    tip.innerHTML='<b>'+fmtTime(b[0])+'</b> '+s.tf+'　开 <b>'+fmtP(b[1])+'</b>　高 <b>'+fmtP(b[2])+'</b>　低 <b>'+fmtP(b[3])+'</b>　收 <b>'+fmtP(b[4])+'</b>　<span class="'+(up?'pos':'neg')+'">'+(chg>=0?'+':'')+fmtP(chg)+' ('+(chg/b[1]*100).toFixed(2)+'%)</span>　|　RSI6 '+fmt(ind[1])+' / RSI12 '+fmt(ind[2])+' / RSI24 '+fmt(ind[3])+'　K '+fmt(ind[4])+'　D '+fmt(ind[5])+'　J '+fmt(ind[6]);
+    tip.innerHTML='<b>'+fmtTime(b[0])+'</b> '+s.tf+'　开 <b>'+fmtP(b[1])+'</b>　高 <b>'+fmtP(b[2])+'</b>　低 <b>'+fmtP(b[3])+'</b>　收 <b>'+fmtP(b[4])+'</b>　振幅 <b>'+fmtP(amp)+' ('+(amp/b[1]*100).toFixed(2)+'%)</b>　<span class="'+(up?'pos':'neg')+'">'+(chg>=0?'+':'')+fmtP(chg)+' ('+(chg/b[1]*100).toFixed(2)+'%)</span>　|　RSI6 '+fmt(ind[1])+' / RSI12 '+fmt(ind[2])+' / RSI24 '+fmt(ind[3])+'　K '+fmt(ind[4])+'　D '+fmt(ind[5])+'　J '+fmt(ind[6]);
     const xx=L+(b[0]+tfMs/2-s.ws0)/(s.we0-s.ws0)*PW;
     cx.setAttribute('x1',xx);cx.setAttribute('x2',xx);cx.setAttribute('visibility','visible');
   });
   window.addEventListener('mouseup',()=>{drag=null;svg.style.cursor='crosshair'});
-  svg.addEventListener('mouseleave',()=>{const cx=document.getElementById('cx-'+sym);if(cx)cx.setAttribute('visibility','hidden');tip.textContent='滚轮缩放 · 拖拽平移 · 悬停看 OHLC / RSI / KDJ'});
+  svg.addEventListener('mouseleave',()=>{const cx=document.getElementById('cx-'+sym);if(cx)cx.setAttribute('visibility','hidden');tip.textContent='滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ'});
   const panel=svg.closest('.panel');
   panel.querySelectorAll('[data-tf]').forEach(btn=>btn.addEventListener('click',()=>{
     panel.querySelectorAll('[data-tf]').forEach(x=>x.classList.remove('on'));btn.classList.add('on');
@@ -816,12 +995,14 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='lbl'>箱体</span>
     <button class='chip on' data-kind='0'><i style='background:#0ea5e9'></i>严格突破</button>
     <button class='chip on' data-kind='1'><i style='background:#f59e0b'></i>近突破</button>
-    <button class='chip on' data-kind='2'><i style='background:#7c3aed'></i>含纺锤线</button>
+    <button class='chip on' data-kind='2'><i style='background:#7c3aed'></i>纺锤单侧否决</button>
     <button class='chip' data-kind='3'><i style='background:#94a3b8'></i>无信号</button>
+    <button class='chip on' data-kind='4'><i style='background:#0d9488'></i>末根破沿</button>
+    <button class='chip on' data-kind='5'><i style='background:#6d28d9'></i>两者并存</button>
     <span class='lbl'>重力</span>
     <button class='chip on' data-grav><i style='background:#db2777'></i>节点大箱体</button>
   </div>
-  <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / RSI / KDJ</div>
+  <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ</div>
   <svg id='svg-{sym}' class='chart' viewBox='0 0 1180 510' preserveAspectRatio='xMidYMid meet'></svg>
 </section>"""
         )
@@ -885,7 +1066,7 @@ def main() -> int:
             rec[0] += 1
             rec[1] += float(f[7] or 0.0)
     reason_rows = "".join(
-        f"<tr><td>{name}</td><td>{count}</td>"
+        f"<tr><td>{reason_label(name)}</td><td>{count}</td>"
         f"<td class='{'pos' if net >= 0 else 'neg'}'>{net:,.2f}</td>"
         f"<td>{net / count:,.2f}</td></tr>"
         for name, (count, net) in sorted(
@@ -907,7 +1088,7 @@ def main() -> int:
         and "no_history" not in k
     ]
     rows = "".join(
-        f"<tr><td>{k}</td><td>{dc[k]}</td></tr>" for k in sorted(keys)
+        f"<tr><td>{decision_label(k)}</td><td>{dc[k]}</td></tr>" for k in sorted(keys)
     ) or "<tr><td>（无）</td><td>0</td></tr>"
     summary_table = (
         "<table><thead><tr><th>原因</th><th>决策次数</th></tr></thead><tbody>"

@@ -9,6 +9,49 @@
 
 ## Unreleased
 
+### BTP1 离场调整：关闭 RSI/KDJ、量能 V 型衰竭、最小突破距离
+
+- 关闭 `indicator_exit_enabled` 与 `rsi_pattern_enabled`；Runner 不再借用 RSI/KDJ 极值离场，只保留箱体 ROE 峰值停滞。
+- 新增 `btp1_vol_shape_exit`：成交后逐根扫描正 V / 倒 V 量能形态，第二根 K 线“量能衰竭 + 价格未创新高/低”同时满足时，reduce-only 市价离场。
+- 新增 `min_breakout_bps`（默认 0，`okx_02` 配 3bps）：严格突破必须越过箱体沿至少该幅度，过滤 10:05 那种只低 0.2bps 的假突破。
+- 两触入场新增 `btp1_touch_stale`：最后一根已收盘已跑到箱体外时不再预挂沿价单，避免在远离沿的位置反向成交。
+- 新增参数 `vol_shape_exit_enabled`、`vol_peak_ratio`、`vol_valley_ratio`、`vol_shape_max_bars`、`vol_shape_confirm_bars`、`min_breakout_bps`。
+- 2026-12-08 BTC 单日回测：08:51 多单由 09:01 止损 -28.87U 改为 08:56 量能离场 -9.28U；10:09 远离沿反向空单已消除；10:08 多单仍被现有“上涨箱 + 纺锤否决 Long”拦截。
+
+### BTP1 入场规则 v2：纺锤线与箱体趋势否决
+
+- 纺锤线改为只看已收盘 1m：`实体/收盘价 ≤ spin_body_pct（默认 0.00075 = 0.075%）` 且上下影都大于实体，不再用“实体/全幅 + 双影 30%”旧口径；01:16（0.0608%）、01:18（0.0633%）这类小实体长影会被识别为纺锤。
+- 箱体趋势改为**相对上一完整箱收盘**：本箱收盘较上一箱跌 `>= box_trend_min_pct（默认 0.05%）` 为下跌箱，顺势侧为 Short；上涨箱顺势侧为 Long。箱内有纺锤时只否决顺势侧，逆势侧突破照常放行。
+- 监控块内出现纺锤不再放弃整箱（旧 `btp1_monitor_spin_veto` 行为移除）；改为逐根记录 `btp1_monitor_spin_watch`，收盘突破逆势侧时留痕 `btp1_reversal_confirmed`，即“先否决顺势侧，后续形态可修正方向”。
+- 新增参数 `spin_body_pct`、`box_trend_min_pct`（Python `Btp1Config` 与 Rust `Btp1Params` 同步）；旧参数 `spin_trend_bars` / `spin_trend_move_pct` 保留但不再参与否决。
+- 回测仍无 1s 数据，预测入场 A 自动关闭，只验证纺锤/箱体否决与下一根收盘突破入场。
+
+### BTP1 两触入场（沿价预挂限价）
+
+- 新增 `btp1_touch_entry`：监控块已收盘部分对上一箱上/下沿的触碰次数 ≥ `touch_min_count`（默认 2）时，在监控块最后一根开始前预挂**沿价限价单**；最后一根价格触碰该沿即按沿价成交，不等收盘，避免拖到下一箱体。
+- 两触入场与原有“收盘突破 / 近突破”入场是**或**关系，互不影响；上下沿同时达标视为方向不明，跳过并留痕 `btp1_touch_ambiguous`。
+- 纺锤单侧否决仍然生效：触碰方向若正是被否决的顺势侧，跳过并留痕 `btp1_touch_veto`。
+- 止损沿用两触场景的参考 K 线（最后一根前一根）的 low/high，新增 `touch_entry_stop` 重建，避免持仓被误判为“无法推导止损”而强制离场。
+- 新增参数 `touch_entry_enabled`、`touch_min_count`（Python `Btp1Config` 与 Rust `Btp1Params` 同步）。
+- 两触必须是**同一方向**的两次（上沿两次或下沿两次）；上沿一次 + 下沿一次不算，方向不明时跳过。
+- 箱体内纺锤 ≥2 根时，监控块可按“纺锤 → 逆势吞没 → 逆势侧突破”逐根修正一次初始否决；修正后顺势/逆势都不再拦。1 根纺锤仍只做单侧否决，两种决策互斥。
+- 去掉平仓冷却：平仓后不再跳过任何 5m 箱体，下一箱体出现突破/两触即可入场（同一箱体仍受“突破只认一次”的自然约束）。
+- 回测报告新增箱体类型：`纺锤单侧否决`（紫）、`末根破沿`（青）、`两者并存`（深紫，纺锤优先）；箱体内不再画通用决策横线，横线只表示**真实开仓委托价**，未平仓也会画。
+- 报告的开仓委托价线、橙色 SL/TP 虚线加粗到 2px 以上并提高不透明度；每笔开仓单独补画，stacking/未平仓也能看见；修正决策仍用实线。
+
+### BTP1 转折点提前离场（默认关闭）
+
+- 新增 `btp1_reversal_exit`：最近一个已完成 5m 箱体相对前 N 个箱体创新低/新高、成交量放大，且最近收盘回到上一箱体内部的斐波那契位时，持仓提前限价止盈离场。
+- 新增参数 `reversal_exit_enabled`、`reversal_fib_levels`、`reversal_fib_tol`、`reversal_vol_mult`、`reversal_lookback_boxes`、`reversal_min_profit_bps`、`reversal_exit_offset_bps`、`reversal_confirm_bars`，默认开启。
+- `reversal_min_profit_bps` 默认 `-10000`，允许亏损时也按转折点提前离场；设为 `0` 可限制为只在浮盈时触发。
+- 优先级位于时间止损之后、Runner/指标离场之前；可提前止盈或止损，不改变原始止损与固定 1.5R 止盈兜底。
+
+### 回测报告可读性
+
+- 平仓原因汇总与规则触发汇总改为“中文含义（reason code）”，并在规则汇总中保留币种与方向，便于对照 `btp1` 日志排查。
+- K 线悬停提示新增振幅（绝对值与百分比）。
+- 开仓委托价线改为多单绿色、空单红色虚线；开仓时预设的初始止损与 1.5R 止盈用橙色虚线；因保本、指标、RSI、Runner、时间止损等决策修正后的离场线用对应颜色实线标出。
+
 ### BTP1 动态离场与信号加权仓位（默认关闭）
 
 - **1 秒级限价挂撤**：`entry_quote_enabled` 开启后，开仓窗口内每秒撤旧挂新，已成交 + 未成交始终等于目标仓位，收盘撤销剩余；`exit_quote_enabled` 对指标/RSI 提前离场同样每秒撤旧挂新，数量始终等于剩余持仓。

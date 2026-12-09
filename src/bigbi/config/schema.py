@@ -236,6 +236,14 @@ class Btp1Config(BaseModel):
     spin_trend_bars: int = Field(default=10, ge=1, le=1440)
     # 判断“此前明显涨/跌”的累计幅度（百分数）。
     spin_trend_move_pct: float = Field(default=0.5, ge=0, le=100)
+    # 纺锤线：实体/收盘价 ≤ 该比例，且上下影都大于实体（0.00075 = 0.075%）。
+    spin_body_pct: float = Field(default=0.00075, gt=0, le=1)
+    # 箱体趋势最小涨跌幅（百分数）：本箱收盘相对上一箱收盘不足它不判趋势。
+    box_trend_min_pct: float = Field(default=0.05, ge=0, le=100)
+    # 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
+    # 在监控块最后一根预挂沿价限价单，最后一根触碰即成交。
+    touch_entry_enabled: bool = True
+    touch_min_count: int = Field(default=2, ge=2, le=5)
     # R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
     r_mode: Literal["entry_stop", "avg_open_extreme"] = "entry_stop"
     # 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 关闭）。
@@ -272,6 +280,17 @@ class Btp1Config(BaseModel):
     div_min_profit_bps: float = Field(default=18.0, ge=0, le=1000)
     div_cancel_bars: int = Field(default=2, ge=1, le=60)
     div_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
+    # 转折点提前离场：收盘回到上一箱体 + 放量 + 相对前两箱体创新极值。
+    reversal_exit_enabled: bool = True
+    reversal_fib_levels: list[float] = Field(
+        default_factory=lambda: [0.382, 0.5, 0.618]
+    )
+    reversal_fib_tol: float = Field(default=0.06, ge=0.0, le=0.5)
+    reversal_vol_mult: float = Field(default=1.2, gt=0.0, le=10.0)
+    reversal_lookback_boxes: int = Field(default=2, ge=1, le=10)
+    reversal_min_profit_bps: float = Field(default=-10_000.0, ge=-10_000.0, le=10_000.0)
+    reversal_exit_offset_bps: float = Field(default=1.0, ge=0.0, le=100.0)
+    reversal_confirm_bars: int = Field(default=1, ge=1, le=10)
     # 盈利暴增后转为动态止盈（Runner）。
     runner_enabled: bool = False
     runner_trigger_r: float = Field(default=1.0, gt=0, lt=10)
@@ -309,6 +328,31 @@ class Btp1Config(BaseModel):
     time_stop_bars: int = Field(default=8, ge=1, le=1440)
     time_stop_runner_bars: int = Field(default=26, ge=1, le=1440)
     time_stop_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
+
+    # 量能 V 型 + 量价同时衰竭离场。
+    vol_shape_exit_enabled: bool = False
+    vol_peak_ratio: float = Field(default=1.2, gt=1.0, le=10.0)
+    vol_valley_ratio: float = Field(default=0.8, gt=0.0, lt=1.0)
+    vol_shape_max_bars: int = Field(default=6, ge=1, le=60)
+    vol_shape_confirm_bars: int = Field(default=2, ge=2, le=10)
+    # 严格突破必须越过箱体沿的最小 bps（0 = 关闭）。
+    min_breakout_bps: float = Field(default=0.0, ge=0.0, le=100.0)
+    # Runner 启动后的保本抬升阈值（R 倍数，默认 1.2，和普通场景统一；保留用于未来差异化）。
+    runner_be_trigger_r: float = Field(default=1.2, ge=0.0, le=10.0)
+    # Runner Trail 移动止损：Runner 启动后每次 MFE 创新高，止损抬到 entry + (MFE - trail_r) * R。
+    # >0 开启（默认 0.5），利润永远不会回吐超过 trail_r * R。
+    runner_trail_r: float = Field(default=0.5, ge=0.0, le=10.0)
+    # Runner Trail 抬升阈值（R 倍数）：候选 Trail 止损和当前已挂止损的差必须 ≥ trail_step_r * R 才真正抬。
+    # 避免"MFE 高一点点就抬一次"的抖动。默认 0.2R，设 0 关闭（每次 MFE 新高都抬）。
+    runner_trail_step_r: float = Field(default=0.2, ge=0.0, le=10.0)
+    # 严格突破第一根入场 → 止盈改用突破K线实体 n 倍（关闭时仍用固定 1.5R）。
+    strict_tp_enabled: bool = False
+    # 严格突破止盈：止盈 = 入场价 ± strict_tp_body_mult × |突破K线实体|。
+    strict_tp_body_mult: float = Field(default=2.0, gt=0.0, le=20.0)
+    # 严格突破止盈备用倍数（箱体振幅对比）：>0 时取 body_mult 与 box_mult 中更保守的（距离更近）。
+    strict_tp_box_mult: float = Field(default=0.0, ge=0.0, le=20.0)
+    # 严格突破K线实体最小振幅（占现价比例，0.003=0.3%）：振幅太小视为假突破（0=关闭）。
+    breakout_min_body_pct: float = Field(default=0.0, ge=0.0, le=0.1)
 
     # 信号在线胜率 + 叠加 + 分数凯莉仓位（重启归零）。
     signal_sizing_enabled: bool = False
@@ -351,6 +395,12 @@ class Btp1Config(BaseModel):
             raise ValueError("time_stop_runner_bars 必须 >= time_stop_bars")
         if self.kelly_min_mult > self.kelly_max_mult:
             raise ValueError("kelly_min_mult 不能大于 kelly_max_mult")
+        if not self.reversal_fib_levels or any(
+            level <= 0.0 or level >= 1.0 for level in self.reversal_fib_levels
+        ):
+            raise ValueError("reversal_fib_levels 必须是非空且每项在 (0,1) 的列表")
+        if len(set(self.reversal_fib_levels)) != len(self.reversal_fib_levels):
+            raise ValueError("reversal_fib_levels 不能重复")
         if self.runner_enabled and self.runner_trigger_r >= self.rr:
             raise ValueError("runner_trigger_r 必须小于 rr，否则止盈会先成交")
         if any(m < 0 or m > 59 for m in self.gravity_nodes_min):

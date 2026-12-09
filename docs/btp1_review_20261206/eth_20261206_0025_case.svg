@@ -1,0 +1,182 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1280' height='880' viewBox='0 0 1280 880' font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">
+<rect width='1280' height='880' fill='#f8fafc'/>
+<text x='60.0' y='38.0' font-size='23' fill='#0f172a' text-anchor='start' font-weight='bold' >ETH-USDT-SWAP · 2026-12-06 00:20–00:50（UTC+8）</text>
+<text x='60.0' y='62.0' font-size='13.5' fill='#475569' text-anchor='start' font-weight='normal' >真实 1m K 线复盘：00:25 箱体 00:32 向下突破，为什么没有入场？</text>
+<rect x='838' y='20' width='14' height='10' fill='#ef4444'/>
+<text x='858.0' y='29.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal' >阳线</text>
+<rect x='902' y='20' width='14' height='10' fill='#10b981'/>
+<text x='922.0' y='29.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal' >阴线</text>
+<rect x='966' y='21' width='14' height='9' fill='none' stroke='#0ea5e9' stroke-dasharray='4 3'/>
+<text x='986.0' y='29.0' font-size='11' fill='#475569' text-anchor='start' font-weight='normal' >5m 箱体</text>
+<text x='1040.0' y='29.0' font-size='11' fill='#64748b' text-anchor='start' font-weight='normal' >蓝=重点箱体 / 灰绿=对照箱体</text>
+<line x1='88' y1='498.5' x2='1200' y2='498.5' stroke='#e8eef6'/>
+<text x='80.0' y='502.5' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1270</text>
+<line x1='88' y1='455.4' x2='1200' y2='455.4' stroke='#e8eef6'/>
+<text x='80.0' y='459.4' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1274</text>
+<line x1='88' y1='412.3' x2='1200' y2='412.3' stroke='#e8eef6'/>
+<text x='80.0' y='416.3' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1278</text>
+<line x1='88' y1='369.2' x2='1200' y2='369.2' stroke='#e8eef6'/>
+<text x='80.0' y='373.2' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1282</text>
+<line x1='88' y1='326.2' x2='1200' y2='326.2' stroke='#e8eef6'/>
+<text x='80.0' y='330.2' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1286</text>
+<line x1='88' y1='283.1' x2='1200' y2='283.1' stroke='#e8eef6'/>
+<text x='80.0' y='287.1' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1290</text>
+<line x1='88' y1='240.0' x2='1200' y2='240.0' stroke='#e8eef6'/>
+<text x='80.0' y='244.0' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1294</text>
+<line x1='88' y1='196.9' x2='1200' y2='196.9' stroke='#e8eef6'/>
+<text x='80.0' y='200.9' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1298</text>
+<line x1='88' y1='153.8' x2='1200' y2='153.8' stroke='#e8eef6'/>
+<text x='80.0' y='157.8' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1302</text>
+<line x1='88' y1='110.8' x2='1200' y2='110.8' stroke='#e8eef6'/>
+<text x='80.0' y='114.8' font-size='10.5' fill='#94a3b8' text-anchor='end' font-weight='normal' >1306</text>
+<rect x='88' y='100' width='1112' height='420' fill='none' stroke='#cbd5e1'/>
+<rect x='90.0' y='216.5' width='175.4' height='80.7' fill='#64748b' opacity='0.06' stroke='#64748b' stroke-width='1.2' stroke-dasharray='5 4'/>
+<text x='94.0' y='211.5' font-size='10.5' fill='#64748b' text-anchor='start' font-weight='normal' >00:20 箱体 上 1296.18 / 下 1288.69</text>
+<rect x='269.4' y='253.8' width='175.4' height='112.8' fill='#0ea5e9' opacity='0.06' stroke='#0ea5e9' stroke-width='1.2' stroke-dasharray='5 4'/>
+<text x='273.4' y='248.8' font-size='10.5' fill='#0ea5e9' text-anchor='start' font-weight='bold' >00:25 箱体 上 1292.72 / 下 1282.25</text>
+<rect x='628.1' y='321.3' width='175.4' height='163.2' fill='#16a34a' opacity='0.06' stroke='#16a34a' stroke-width='1.2' stroke-dasharray='5 4'/>
+<text x='632.1' y='316.3' font-size='10.5' fill='#16a34a' text-anchor='start' font-weight='normal' >00:35 箱体 上 1286.45 / 下 1271.30</text>
+<line x1='105.9' y1='251.3' x2='105.9' y2='297.0' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='99.9' y='253.9' width='12' height='25.7' fill='#ef4444'/>
+<line x1='141.8' y1='247.6' x2='141.8' y2='291.4' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='135.8' y='249.5' width='12' height='4.4' fill='#ef4444'/>
+<line x1='177.7' y1='249.4' x2='177.7' y2='297.2' stroke='#10b981' stroke-width='1.3'/>
+<rect x='171.7' y='249.4' width='12' height='22.4' fill='#10b981'/>
+<line x1='213.5' y1='216.5' x2='213.5' y2='284.2' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='207.5' y='243.4' width='12' height='28.2' fill='#ef4444'/>
+<line x1='249.4' y1='221.3' x2='249.4' y2='282.6' stroke='#10b981' stroke-width='1.3'/>
+<rect x='243.4' y='243.3' width='12' height='21.2' fill='#10b981'/>
+<line x1='285.3' y1='253.8' x2='285.3' y2='341.7' stroke='#10b981' stroke-width='1.3'/>
+<rect x='279.3' y='264.6' width='12' height='48.2' fill='#10b981'/>
+<line x1='321.2' y1='308.4' x2='321.2' y2='362.6' stroke='#10b981' stroke-width='1.3'/>
+<rect x='315.2' y='312.7' width='12' height='34.6' fill='#10b981'/>
+<line x1='357.0' y1='336.5' x2='357.0' y2='366.5' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='351.0' y='336.5' width='12' height='10.8' fill='#ef4444'/>
+<line x1='392.9' y1='299.0' x2='392.9' y2='338.0' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='386.9' y='315.6' width='12' height='20.9' fill='#ef4444'/>
+<line x1='428.8' y1='290.3' x2='428.8' y2='326.2' stroke='#10b981' stroke-width='1.3'/>
+<rect x='422.8' y='315.6' width='12' height='2.8' fill='#10b981'/>
+<line x1='464.6' y1='296.0' x2='464.6' y2='333.6' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='458.6' y='304.0' width='12' height='14.3' fill='#ef4444'/>
+<line x1='500.5' y1='288.6' x2='500.5' y2='328.1' stroke='#10b981' stroke-width='1.3'/>
+<rect x='494.5' y='304.0' width='12' height='22.4' fill='#10b981'/>
+<line x1='536.4' y1='325.2' x2='536.4' y2='399.9' stroke='#10b981' stroke-width='1.3'/>
+<rect x='530.4' y='326.3' width='12' height='57.6' fill='#10b981'/>
+<line x1='572.3' y1='373.8' x2='572.3' y2='464.5' stroke='#10b981' stroke-width='1.3'/>
+<rect x='566.3' y='383.9' width='12' height='41.2' fill='#10b981'/>
+<line x1='608.1' y1='388.7' x2='608.1' y2='438.8' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='602.1' y='389.0' width='12' height='36.1' fill='#ef4444'/>
+<line x1='644.0' y1='389.0' x2='644.0' y2='484.5' stroke='#10b981' stroke-width='1.3'/>
+<rect x='638.0' y='389.2' width='12' height='66.6' fill='#10b981'/>
+<line x1='679.9' y1='417.8' x2='679.9' y2='461.7' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='673.9' y='422.5' width='12' height='33.2' fill='#ef4444'/>
+<line x1='715.7' y1='390.8' x2='715.7' y2='424.3' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='709.7' y='395.1' width='12' height='27.5' fill='#ef4444'/>
+<line x1='751.6' y1='355.4' x2='751.6' y2='409.0' stroke='#10b981' stroke-width='1.3'/>
+<rect x='745.6' y='395.1' width='12' height='10.0' fill='#10b981'/>
+<line x1='787.5' y1='321.3' x2='787.5' y2='405.0' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='781.5' y='351.6' width='12' height='53.4' fill='#ef4444'/>
+<line x1='823.4' y1='125.5' x2='823.4' y2='371.4' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='817.4' y='181.1' width='12' height='170.5' fill='#ef4444'/>
+<line x1='859.2' y1='176.0' x2='859.2' y2='243.8' stroke='#10b981' stroke-width='1.3'/>
+<rect x='853.2' y='181.0' width='12' height='62.8' fill='#10b981'/>
+<line x1='895.1' y1='209.5' x2='895.1' y2='275.3' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='889.1' y='213.8' width='12' height='29.9' fill='#ef4444'/>
+<line x1='931.0' y1='192.1' x2='931.0' y2='238.2' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='925.0' y='197.6' width='12' height='16.3' fill='#ef4444'/>
+<line x1='966.8' y1='189.7' x2='966.8' y2='248.1' stroke='#10b981' stroke-width='1.3'/>
+<rect x='960.8' y='197.7' width='12' height='41.4' fill='#10b981'/>
+<line x1='1002.7' y1='196.9' x2='1002.7' y2='239.0' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='996.7' y='221.0' width='12' height='18.0' fill='#ef4444'/>
+<line x1='1038.6' y1='193.9' x2='1038.6' y2='229.2' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='1032.6' y='210.9' width='12' height='10.0' fill='#ef4444'/>
+<line x1='1074.5' y1='186.2' x2='1074.5' y2='226.2' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='1068.5' y='199.4' width='12' height='11.5' fill='#ef4444'/>
+<line x1='1110.3' y1='160.3' x2='1110.3' y2='207.7' stroke='#ef4444' stroke-width='1.3'/>
+<rect x='1104.3' y='166.1' width='12' height='33.3' fill='#ef4444'/>
+<line x1='1146.2' y1='164.0' x2='1146.2' y2='195.1' stroke='#10b981' stroke-width='1.3'/>
+<rect x='1140.2' y='166.1' width='12' height='21.6' fill='#10b981'/>
+<line x1='1182.1' y1='185.1' x2='1182.1' y2='220.9' stroke='#10b981' stroke-width='1.3'/>
+<rect x='1176.1' y='187.9' width='12' height='28.4' fill='#10b981'/>
+<text x='88.0' y='567.0' font-size='11' fill='#64748b' text-anchor='start' font-weight='normal' >成交量（1m）</text>
+<rect x='98.9' y='664.1' width='14' height='10.9' fill='#ef4444' opacity='0.55'/>
+<rect x='134.8' y='662.6' width='14' height='12.4' fill='#ef4444' opacity='0.55'/>
+<rect x='170.7' y='656.3' width='14' height='18.7' fill='#10b981' opacity='0.55'/>
+<rect x='206.5' y='647.2' width='14' height='27.8' fill='#ef4444' opacity='0.55'/>
+<rect x='242.4' y='652.3' width='14' height='22.7' fill='#10b981' opacity='0.55'/>
+<rect x='278.3' y='637.1' width='14' height='37.9' fill='#10b981' opacity='0.55'/>
+<rect x='314.2' y='638.2' width='14' height='36.8' fill='#10b981' opacity='0.55'/>
+<rect x='350.0' y='655.4' width='14' height='19.6' fill='#ef4444' opacity='0.55'/>
+<rect x='385.9' y='658.3' width='14' height='16.7' fill='#ef4444' opacity='0.55'/>
+<rect x='421.8' y='662.7' width='14' height='12.3' fill='#10b981' opacity='0.55'/>
+<rect x='457.6' y='665.4' width='14' height='9.6' fill='#ef4444' opacity='0.55'/>
+<rect x='493.5' y='666.3' width='14' height='8.7' fill='#10b981' opacity='0.55'/>
+<rect x='529.4' y='599.2' width='14' height='75.8' fill='#10b981' opacity='0.55'/>
+<rect x='565.3' y='585.8' width='14' height='89.2' fill='#10b981' opacity='0.55'/>
+<rect x='601.1' y='651.9' width='14' height='23.1' fill='#ef4444' opacity='0.55'/>
+<rect x='637.0' y='642.4' width='14' height='32.6' fill='#10b981' opacity='0.55'/>
+<rect x='672.9' y='655.8' width='14' height='19.2' fill='#ef4444' opacity='0.55'/>
+<rect x='708.7' y='659.6' width='14' height='15.4' fill='#ef4444' opacity='0.55'/>
+<rect x='744.6' y='643.8' width='14' height='31.2' fill='#10b981' opacity='0.55'/>
+<rect x='780.5' y='642.9' width='14' height='32.1' fill='#ef4444' opacity='0.55'/>
+<rect x='816.4' y='575.0' width='14' height='100.0' fill='#ef4444' opacity='0.55'/>
+<rect x='852.2' y='625.2' width='14' height='49.8' fill='#10b981' opacity='0.55'/>
+<rect x='888.1' y='645.5' width='14' height='29.5' fill='#ef4444' opacity='0.55'/>
+<rect x='924.0' y='632.0' width='14' height='43.0' fill='#ef4444' opacity='0.55'/>
+<rect x='959.8' y='657.9' width='14' height='17.1' fill='#10b981' opacity='0.55'/>
+<rect x='995.7' y='657.1' width='14' height='17.9' fill='#ef4444' opacity='0.55'/>
+<rect x='1031.6' y='660.4' width='14' height='14.6' fill='#ef4444' opacity='0.55'/>
+<rect x='1067.5' y='662.4' width='14' height='12.6' fill='#ef4444' opacity='0.55'/>
+<rect x='1103.3' y='639.8' width='14' height='35.2' fill='#ef4444' opacity='0.55'/>
+<rect x='1139.2' y='662.2' width='14' height='12.8' fill='#10b981' opacity='0.55'/>
+<rect x='1175.1' y='661.8' width='14' height='13.2' fill='#10b981' opacity='0.55'/>
+<line x1='88' y1='675' x2='1200' y2='675' stroke='#cbd5e1'/>
+<line x1='267.4' y1='366.5' x2='805.4' y2='366.5' stroke='#0ea5e9' stroke-width='1.6' stroke-dasharray='6 4'/>
+<text x='811.4' y='370.5' font-size='10.5' fill='#0284c7' text-anchor='start' font-weight='bold' >箱体下沿 1282.25</text>
+<line x1='321.2' y1='397.9' x2='572.3' y2='397.9' stroke='#16a34a' stroke-width='1.6' stroke-dasharray='4 4'/>
+<text x='392.9' y='391.9' font-size='10.5' fill='#15803d' text-anchor='start' font-weight='normal' >TP 1279.34（00:33 成交）</text>
+<text x='105.9' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:20</text>
+<text x='285.3' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:25</text>
+<text x='464.6' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:30</text>
+<text x='644.0' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:35</text>
+<text x='823.4' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:40</text>
+<text x='1002.7' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:45</text>
+<text x='1182.1' y='540.0' font-size='11' fill='#64748b' text-anchor='middle' font-weight='normal' >00:50</text>
+<polygon points='321.2,313.4 315.2,303.4 327.2,303.4' fill='#dc2626'/>
+<text x='321.2' y='297.4' font-size='11' fill='#b91c1c' text-anchor='middle' font-weight='bold' >00:26 空 1287.37</text>
+<circle cx='536.4' cy='383.9' r='4' fill='#f59e0b'/>
+<text x='536.4' y='413.9' font-size='11' fill='#b45309' text-anchor='middle' font-weight='bold' >00:32 收盘破位 1280.64</text>
+<text x='536.4' y='428.9' font-size='10' fill='#b45309' text-anchor='middle' font-weight='normal' >vol 195,945</text>
+<line x1='572.3' y1='373.8' x2='572.3' y2='476.9' stroke='#dc2626' stroke-width='1.2' stroke-dasharray='3 3'/>
+<text x='580.3' y='486.5' font-size='10.5' fill='#b91c1c' text-anchor='start' font-weight='normal' >00:33 入场窗口 / TP 成交</text>
+<circle cx='823.4' cy='125.5' r='4' fill='#f97316'/>
+<text x='823.4' y='115.5' font-size='10.5' fill='#c2410c' text-anchor='middle' font-weight='bold' >00:40 高 1304.63 · vol 258,644</text>
+<polygon points='859.2,180.5 853.2,190.5 865.2,190.5' fill='#16a34a'/>
+<text x='869.2' y='186.5' font-size='11' fill='#15803d' text-anchor='start' font-weight='bold' >00:41 多 1299.34</text>
+<circle cx='1182.1' cy='173.1' r='4' fill='#64748b'/>
+<text x='1174.1' y='165.1' font-size='10.5' fill='#475569' text-anchor='end' font-weight='normal' >00:50 时间止损 1300.21</text>
+<rect x='60' y='700' width='348' height='152' rx='10' fill='#ffffff' stroke='#dc2626' stroke-width='1.4'/>
+<rect x='60' y='700' width='348' height='28' rx='10' fill='#dc2626' opacity='0.10'/>
+<text x='72.0' y='719.0' font-size='13' fill='#dc2626' text-anchor='start' font-weight='bold' >① 00:26 空单（来自 00:20 箱体）</text>
+<text x='72.0' y='747.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >箱体 1296.18 / 1288.69，00:25 收盘向下突破</text>
+<text x='72.0' y='765.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >入场 1287.37 · 止损 1292.72 · R = 5.35</text>
+<text x='72.0' y='783.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >TP = 1287.37 − 1.5R = 1279.34</text>
+<text x='72.0' y='801.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:33 成交：+62.35U 毛 / +58.36U 净</text>
+<rect x='424' y='700' width='416' height='152' rx='10' fill='#ffffff' stroke='#0ea5e9' stroke-width='1.4'/>
+<rect x='424' y='700' width='416' height='28' rx='10' fill='#0ea5e9' opacity='0.10'/>
+<text x='436.0' y='719.0' font-size='13' fill='#0ea5e9' text-anchor='start' font-weight='bold' >② 00:25 箱体：有信号，但被冷却跳过</text>
+<text x='436.0' y='747.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >箱体 00:25–00:29：上沿 1292.72 / 下沿 1282.25</text>
+<text x='436.0' y='765.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:32 收盘 1280.64 严格跌破下沿</text>
+<text x='436.0' y='783.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >vol 195,945，远高于前值约 2–5 万</text>
+<text x='436.0' y='801.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:33 是突破后下一根 1m 的入场窗口</text>
+<text x='436.0' y='819.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >同一 tick 00:26 空单 TP 先成交，仓位消失</text>
+<text x='436.0' y='837.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >scan_start = 00:35 → 整个箱体被跳过</text>
+<rect x='856' y='700' width='344' height='152' rx='10' fill='#ffffff' stroke='#16a34a' stroke-width='1.4'/>
+<rect x='856' y='700' width='344' height='28' rx='10' fill='#16a34a' opacity='0.10'/>
+<text x='868.0' y='719.0' font-size='13' fill='#16a34a' text-anchor='start' font-weight='bold' >③ 反转与后续</text>
+<text x='868.0' y='747.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:33 低 1273.15，00:35 低 1271.30</text>
+<text x='868.0' y='765.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:40 高 1304.63，vol 258,644 放量反转</text>
+<text x='868.0' y='783.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:41 多 1299.34（00:35 箱体向上突破）</text>
+<text x='868.0' y='801.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >00:50 时间止损 1300.21：+3.61 / −0.17</text>
+<text x='868.0' y='819.0' font-size='11.5' fill='#334155' text-anchor='start' font-weight='normal' >结论：不是没信号，是冷却吞掉了窗口</text>
+</svg>

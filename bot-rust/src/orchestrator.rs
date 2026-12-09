@@ -1743,6 +1743,10 @@ mod tests {
             entry_price: 96.0,
             opened_ms: 0,
             leverage: 0.0,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
+
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -1799,6 +1803,10 @@ mod tests {
             entry_price: 96.0,
             opened_ms: 0,
             leverage: 0.0,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
+
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -1828,6 +1836,10 @@ mod tests {
             entry_price: 96.0,
             opened_ms: 600_000,
             leverage: 0.0,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
+
         });
         let intents = calc_orders(&s).unwrap();
         assert!(intents.iter().any(|i| i.reduce_only
@@ -2042,6 +2054,10 @@ mod tests {
             entry_price: 96.0,
             opened_ms: 0,
             leverage: 0.0,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
+
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {
@@ -2084,6 +2100,10 @@ mod tests {
             entry_price: 96.0,
             opened_ms: 0,
             leverage: 0.0,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
+
         });
         if let Some(rows) = s.candles.get_mut("BTC-USDT-SWAP") {
             if let Some(last) = rows.last_mut() {

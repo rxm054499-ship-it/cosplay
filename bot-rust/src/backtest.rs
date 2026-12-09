@@ -763,6 +763,9 @@ fn run_with_decider(
                 entry_price: pos.entry,
                 opened_ms: pos.opened_ms,
                 leverage: pos.leverage,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
             });
         }
         let open_orders: Vec<OpenOrder> = pending
@@ -1105,6 +1108,9 @@ fn run_with_decider(
                 entry_price: p.entry,
                 opened_ms: p.opened_ms,
                 leverage: p.leverage,
+                entry_kind: String::new(),
+                entry_breakout_body: 0.0,
+                entry_box_height: 0.0,
             })
             .collect(),
         open_orders: pending

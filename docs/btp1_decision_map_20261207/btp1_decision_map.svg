@@ -1,0 +1,416 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1780" viewBox="0 0 1800 1780" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1800" height="1780" fill="#f6f8fc"/>
+
+  <!-- header -->
+  <text x="40" y="52" font-size="30" font-weight="800" fill="#0f172a">BTP1 当前全量阀门与决策图谱（代码口径）</text>
+  <text x="40" y="84" font-size="14" fill="#475569">来源：bot-rust/src/btp1.rs（实盘与回测共用 orchestrator::calc_orders）+ src/bigbi/config/schema.py + configs/okx_02.json</text>
+  <text x="40" y="108" font-size="13" fill="#64748b">统计口径：开仓链硬闸门 24 个 · 持仓链决策 14 项（其中主动离场 9 种）· 仓位/执行决策 7 项 · 信号登记 s1–s9</text>
+
+  <!-- column headers -->
+  <rect x="40" y="122" width="520" height="30" rx="7" fill="#e2e8f0"/>
+  <text x="300" y="142" font-size="14" font-weight="700" fill="#1e293b" text-anchor="middle">空仓路径：箱体 → 突破 → 入场</text>
+  <rect x="610" y="122" width="540" height="30" rx="7" fill="#e2e8f0"/>
+  <text x="880" y="142" font-size="14" font-weight="700" fill="#1e293b" text-anchor="middle">持仓路径：离场优先级（高 → 低）</text>
+  <rect x="1180" y="122" width="590" height="30" rx="7" fill="#e2e8f0"/>
+  <text x="1475" y="142" font-size="14" font-weight="700" fill="#1e293b" text-anchor="middle">规模 / 信号 / 配置 / 未落地</text>
+
+  <!-- ================= COLUMN 1 ================= -->
+  <!-- 1 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="160" width="520" height="58" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3"/>
+    <text x="56" y="182" font-size="14" font-weight="700" fill="#0f172a">入口：calc_symbol（每币种、每决策周期）</text>
+    <text x="56" y="203" font-size="12.5" fill="#334155">输入：交易所状态 + 已收盘 1m + 1s 样本 + 配置；Rust 纯决策，无 I/O</text>
+  </g>
+  <line x1="300" y1="218" x2="300" y2="228" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 2 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="228" width="520" height="70" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.3"/>
+    <text x="56" y="250" font-size="14" font-weight="700" fill="#0f172a">① 参数合法性闸门</text>
+    <text x="56" y="270" font-size="12.5" fill="#334155">全部参数有限且在范围内；任一非法 → btp1_bad_params，整币跳过</text>
+    <text x="56" y="288" font-size="12.5" fill="#64748b">数十个字段联合校验（rr / margin / be / near / spin / RSI / KDJ…）</text>
+  </g>
+  <line x1="300" y1="298" x2="300" y2="308" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 3 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="308" width="520" height="76" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.3"/>
+    <text x="56" y="330" font-size="14" font-weight="700" fill="#0f172a">② 数据完整性闸门（fail closed）</text>
+    <text x="56" y="350" font-size="12.5" fill="#334155">K 线存在且严格升序 / 合约规格有效（ct_val、lot_sz、tick_sz、min_sz）</text>
+    <text x="56" y="368" font-size="12.5" fill="#64748b">失败 → btp1_no_data / btp1_bad_data / btp1_bad_instrument；不补中性值</text>
+  </g>
+  <line x1="300" y1="384" x2="300" y2="394" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 4 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="394" width="520" height="70" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="416" font-size="14" font-weight="700" fill="#0f172a">③ 持仓归属闸门</text>
+    <text x="56" y="436" font-size="12.5" fill="#334155">有持仓：只管理 active_side 对应方向 → 转入右侧持仓链</text>
+    <text x="56" y="454" font-size="12.5" fill="#334155">持仓不属于 BTP1 → btp1_foreign_position，完全不接管</text>
+  </g>
+  <line x1="300" y1="464" x2="300" y2="474" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M560,429 H588 V191 H608" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrowBlue)"/>
+
+  <!-- 5 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="474" width="520" height="70" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="496" font-size="14" font-weight="700" fill="#0f172a">④ 挂单 / 叠加闸门</text>
+    <text x="56" y="516" font-size="12.5" fill="#334155">已有未成交开仓单 → btp1_entry_pending（1s 挂撤下仅持仓叠加例外）</text>
+    <text x="56" y="534" font-size="12.5" fill="#334155">同向叠加 ≤ max_stack_entries（当前 3），且同一 5m 块最多加 1 次</text>
+  </g>
+  <line x1="300" y1="544" x2="300" y2="554" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 6 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="554" width="520" height="58" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="576" font-size="14" font-weight="700" fill="#0f172a">⑤ 冷却闸门</text>
+    <text x="56" y="597" font-size="12.5" fill="#334155">scan_start = 平仓时刻所在 5m 块 + 5m；离场所属整箱不再扫描</text>
+  </g>
+  <line x1="300" y1="612" x2="300" y2="622" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 7 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="622" width="520" height="70" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="644" font-size="14" font-weight="700" fill="#0f172a">⑥ 箱体构建（每 5 分钟一个）</text>
+    <text x="56" y="664" font-size="12.5" fill="#334155">同时扫描两块：上一完整箱体 + 当前块作为监控块</text>
+    <text x="56" y="682" font-size="12.5" fill="#64748b">箱体 = 5 根已收盘 1m；上沿 max(high)，下沿 min(low)（含影线）</text>
+  </g>
+  <line x1="300" y1="692" x2="300" y2="702" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 8 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="702" width="520" height="70" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="56" y="724" font-size="14" font-weight="700" fill="#0f172a">⑦ 箱体合法性闸门</text>
+    <text x="56" y="744" font-size="12.5" fill="#334155">5 根齐全 + good candle + 上沿 ＞ 下沿 + 末根收盘 ＞ 0</text>
+    <text x="56" y="762" font-size="12.5" fill="#334155">箱体高度 ≥ min_box_pct（当前 0 = 不限制）；否则跳过该箱</text>
+  </g>
+  <line x1="300" y1="772" x2="300" y2="782" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 9 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="782" width="520" height="62" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="56" y="804" font-size="14" font-weight="700" fill="#0f172a">⑧ 箱体纺锤线否决（只否决单侧）</text>
+    <text x="56" y="825" font-size="12.5" fill="#334155">箱内最后一根逆势纺锤只否决顺势侧，反向突破仍可做；历史不足不否决</text>
+  </g>
+  <line x1="300" y1="844" x2="300" y2="854" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 10 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="854" width="520" height="104" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+    <text x="56" y="876" font-size="14" font-weight="700" fill="#0f172a">⑨ 监控块突破判定（最多 5 根）</text>
+    <text x="56" y="896" font-size="12.5" fill="#334155">严格：收盘 ＞ 上沿 / 收盘 ＜ 下沿</text>
+    <text x="56" y="914" font-size="12.5" fill="#334155">近突破：盘中刺破 + 收盘距沿 ≤2bps + 实体/全幅 ≥50% + 前序极值接近同沿</text>
+    <text x="56" y="932" font-size="12.5" fill="#334155">歧义：同一根同时近多 + 近空 → 不做（btp1_breakout_ambiguous）</text>
+    <text x="56" y="950" font-size="12.5" fill="#334155">监控块内、突破前出现纺锤 → 整箱双向放弃（btp1_monitor_spin_veto）</text>
+  </g>
+  <line x1="300" y1="958" x2="300" y2="968" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 11 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="968" width="520" height="118" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+    <text x="56" y="990" font-size="14" font-weight="700" fill="#0f172a">⑩ 入场方式三选一（同一箱体互斥）</text>
+    <text x="56" y="1010" font-size="12.5" fill="#334155">A 预测入场：1s 样本 + 越沿 ≥2bps + 进度 ≥80% + 本根 ≥10bps + 贴本根高点</text>
+    <text x="56" y="1028" font-size="12.5" fill="#334155">   → 立即市价（btp1_pred_entry）；无 1s 样本直接跳过</text>
+    <text x="56" y="1046" font-size="12.5" fill="#334155">B 弱突破 Fib：实体箱外占比 ＜ 箱内 → 触 Fib 位后再收盘突破 → Fib 位挂限价</text>
+    <text x="56" y="1064" font-size="12.5" fill="#334155">C 标准：突破 K 线下一根 1m 限价；入场窗口只有这一根，错过即放弃</text>
+  </g>
+  <line x1="300" y1="1086" x2="300" y2="1096" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 12 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1096" width="520" height="94" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="56" y="1118" font-size="14" font-weight="700" fill="#0f172a">⑪ 入场风控四连闸门</text>
+    <text x="56" y="1138" font-size="12.5" fill="#334155">mark 有效 → 止损可推导（开盘越过原止损则回退前一根极值；仍 R ≤ 0 放弃）</text>
+    <text x="56" y="1156" font-size="12.5" fill="#334155">成本闸门：rr × R / entry ≥ min_tp_bps（当前 14bps），覆盖手续费 + 滑点</text>
+    <text x="56" y="1174" font-size="12.5" fill="#334155">预算闸门：margin ≤ 可用权益 × max_gross_margin_frac，否则 btp1_no_budget</text>
+  </g>
+  <line x1="300" y1="1190" x2="300" y2="1200" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 13 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1200" width="520" height="80" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="56" y="1222" font-size="14" font-weight="700" fill="#0f172a">⑫ 杠杆 / 数量闸门</text>
+    <text x="56" y="1242" font-size="12.5" fill="#334155">按名义价值取 MMR 档位 → L_safe = floor(1 / (R% + MMR + buffer))</text>
+    <text x="56" y="1260" font-size="12.5" fill="#334155">L = min(100, 交易所上限, L_safe)；L ＜50 不入场；数量按步长向下取整</text>
+  </g>
+  <line x1="300" y1="1280" x2="300" y2="1290" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 14 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1290" width="520" height="82" rx="10" fill="#eef2ff" stroke="#4338ca" stroke-width="1.3"/>
+    <text x="56" y="1312" font-size="14" font-weight="700" fill="#0f172a">⑬ 仓位规模决策（相乘后封顶）</text>
+    <text x="56" y="1332" font-size="12.5" fill="#334155">基础保证金 = fixed_margin_usdt（100U）或 可用权益 × margin_frac</text>
+    <text x="56" y="1350" font-size="12.5" fill="#334155">× 重力同向放大（×1.5，受 cap/min_ratio 约束）× 凯莉乘数（clamp 0–2）</text>
+  </g>
+  <line x1="300" y1="1372" x2="300" y2="1382" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 15 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1382" width="520" height="76" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="1404" font-size="14" font-weight="700" fill="#0f172a">⑭ 开仓执行：1 秒挂撤（entry_quote_enabled）</text>
+    <text x="56" y="1424" font-size="12.5" fill="#334155">每 1s 撤旧挂新；已成交 + 未成交 = 目标仓位；部分成交只补剩余量</text>
+    <text x="56" y="1442" font-size="12.5" fill="#334155">单根最多 60 次撤挂；1m 收盘撤余；Fib 单到 5m 块末撤销</text>
+  </g>
+  <line x1="300" y1="1458" x2="300" y2="1468" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- 16 -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1468" width="520" height="68" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="56" y="1490" font-size="14" font-weight="700" fill="#0f172a">⑮ 同向叠加 / 反向处理</text>
+    <text x="56" y="1510" font-size="12.5" fill="#334155">反向突破忽略并记 btp1_stack_opposite_ignored；不反手，等离场后再扫描</text>
+  </g>
+
+  <!-- ================= COLUMN 2 ================= -->
+  <!-- P0 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="160" width="540" height="62" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+    <text x="626" y="182" font-size="14" font-weight="700" fill="#7f1d1d">P0 止损 / 止盈无法反推 → 市价强平</text>
+    <text x="626" y="204" font-size="12.5" fill="#334155">btp1_force_exit（最高优先级，先于保本与所有提前离场）</text>
+  </g>
+  <line x1="880" y1="222" x2="880" y2="232" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P1 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="232" width="540" height="90" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+    <text x="626" y="254" font-size="14" font-weight="700" fill="#7f1d1d">P1 保本阀（be_trigger_r = 1.2R）</text>
+    <text x="626" y="274" font-size="12.5" fill="#334155">MFE（入场后已收盘 1m）≥ 1.2R → 止损移到 入场价 ± be_buffer_bps</text>
+    <text x="626" y="292" font-size="12.5" fill="#334155">现价已越过保本价 → 撤 reduce-only → 市价平（btp1_be_exit）</text>
+    <text x="626" y="310" font-size="12.5" fill="#64748b">保本价越过止盈 → 不移动（btp1_be_skip_cross_tp）</text>
+  </g>
+  <line x1="880" y1="322" x2="880" y2="332" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P2 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="332" width="540" height="74" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="1.3"/>
+    <text x="626" y="354" font-size="14" font-weight="700" fill="#7c2d12">P2 时间止损阀</text>
+    <text x="626" y="374" font-size="12.5" fill="#334155">入场 K 线后第 8 根 1m 开盘（Runner 第 26 根）→ 撤全部 reduce-only → 市价平</text>
+    <text x="626" y="392" font-size="12.5" fill="#64748b">btp1_time_stop；先于挂止损/止盈执行，避免孤儿单</text>
+  </g>
+  <line x1="880" y1="406" x2="880" y2="416" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P3 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="416" width="540" height="64" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="626" y="438" font-size="14" font-weight="700" fill="#0f172a">P3 止损单维持阀</text>
+    <text x="626" y="460" font-size="12.5" fill="#334155">始终保留 algo_sl；保本时先挂新 btp1_sl_be，交易所回显后再撤旧止损</text>
+  </g>
+  <line x1="880" y1="480" x2="880" y2="490" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P4 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="490" width="540" height="94" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="512" font-size="14" font-weight="700" fill="#4c1d95">P4 转折点提前离场阀（reversal_exit）</text>
+    <text x="626" y="532" font-size="12.5" fill="#334155">最近完成箱体相对前 N 箱创新低（空）/ 新高（多）+ 成交量 ≥ 前 N 箱最大 ×1.2</text>
+    <text x="626" y="550" font-size="12.5" fill="#334155">+ 最近收盘回到上一箱内 + 落在 Fib 0.382/0.5/0.618（容差 6%）</text>
+    <text x="626" y="568" font-size="12.5" fill="#64748b">→ reduce-only 限价平（btp1_reversal_exit）；当前允许亏损触发</text>
+  </g>
+  <line x1="880" y1="584" x2="880" y2="594" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P5 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="594" width="540" height="62" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="616" font-size="14" font-weight="700" fill="#4c1d95">P5 Runner 极值离场</text>
+    <text x="626" y="637" font-size="12.5" fill="#334155">Runner 模式中 RSI + KDJ 共振极值 → 限价平（btp1_runner_extreme_exit）</text>
+  </g>
+  <line x1="880" y1="656" x2="880" y2="666" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P6 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="666" width="540" height="76" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="688" font-size="14" font-weight="700" fill="#4c1d95">P6 Runner 停滞离场</text>
+    <text x="626" y="708" font-size="12.5" fill="#334155">入场后第 2 个完整 5m 箱起，相邻箱 ROE 峰值不再新高（容差 0%）</text>
+    <text x="626" y="726" font-size="12.5" fill="#64748b">→ 限价平（btp1_runner_stall_exit）</text>
+  </g>
+  <line x1="880" y1="742" x2="880" y2="752" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P7 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="752" width="540" height="76" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="774" font-size="14" font-weight="700" fill="#4c1d95">P7 指标共振极值离场</text>
+    <text x="626" y="794" font-size="12.5" fill="#334155">≥2 条 RSI（6/12/24）进入超买/超卖 + KDJ 的 K、D 同区 + 当前浮盈</text>
+    <text x="626" y="812" font-size="12.5" fill="#64748b">→ 限价平（btp1_indicator_exit）</text>
+  </g>
+  <line x1="880" y1="828" x2="880" y2="838" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P8 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="838" width="540" height="88" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="860" font-size="14" font-weight="700" fill="#4c1d95">P8 RSI 尖峰反转离场</text>
+    <text x="626" y="880" font-size="12.5" fill="#334155">最近 8 根内 RSI6 局部尖顶/尖底，之后 3 根中反向 ≥2 根</text>
+    <text x="626" y="898" font-size="12.5" fill="#334155">+ 浮盈 ≥ div_min_profit_bps（18bps）</text>
+    <text x="626" y="916" font-size="12.5" fill="#64748b">→ 限价平（btp1_rsi_spike_exit）</text>
+  </g>
+  <line x1="880" y1="926" x2="880" y2="936" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P9 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="936" width="540" height="70" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.3"/>
+    <text x="626" y="958" font-size="14" font-weight="700" fill="#4c1d95">P9 价格 / RSI 背离离场</text>
+    <text x="626" y="978" font-size="12.5" fill="#334155">价格创新高/低 ≥5bps，RSI6 不创新高/低（差 ≥3）且 RSI12 确认</text>
+    <text x="626" y="996" font-size="12.5" fill="#64748b">→ 限价平（btp1_divergence_exit）；需浮盈 ≥18bps</text>
+  </g>
+  <line x1="880" y1="1006" x2="880" y2="1016" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P10 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="1016" width="540" height="88" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="626" y="1038" font-size="14" font-weight="700" fill="#0f172a">P10 特殊离场单维护阀</text>
+    <text x="626" y="1058" font-size="12.5" fill="#334155">条件消失：指标回中性 2 根 / RSI 形态消失 2 根 → 撤单</text>
+    <text x="626" y="1076" font-size="12.5" fill="#334155">条件仍在：撤掉固定止盈，避免两张平仓单并存</text>
+    <text x="626" y="1094" font-size="12.5" fill="#64748b">exit_quote_enabled：每秒按剩余持仓撤旧挂新</text>
+  </g>
+  <line x1="880" y1="1104" x2="880" y2="1114" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P11 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="1114" width="540" height="72" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.3"/>
+    <text x="626" y="1136" font-size="14" font-weight="700" fill="#134e4a">P11 固定止盈兜底（1.5R）</text>
+    <text x="626" y="1156" font-size="12.5" fill="#334155">reduce-only 限价挂在 entry ± 1.5R（maker）；Runner 模式仍保留作兜底</text>
+    <text x="626" y="1174" font-size="12.5" fill="#64748b">仅当特殊离场单生效/已挂出时才撤掉，避免两张平仓单并存</text>
+  </g>
+  <line x1="880" y1="1186" x2="880" y2="1196" stroke="#94a3b8" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- P12 -->
+  <g filter="url(#shadow)">
+    <rect x="610" y="1196" width="540" height="62" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="626" y="1218" font-size="14" font-weight="700" fill="#0f172a">P12 平仓后冷却</text>
+    <text x="626" y="1239" font-size="12.5" fill="#334155">写 last_exit_ms → 下一轮跳过该 5m 整箱，等下一个整点重新对齐</text>
+  </g>
+
+  <!-- ================= COLUMN 3 ================= -->
+  <!-- A -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="160" width="590" height="170" rx="10" fill="#eef2ff" stroke="#4338ca" stroke-width="1.3"/>
+    <text x="1196" y="184" font-size="14" font-weight="700" fill="#312e81">仓位规模：4 层决策</text>
+    <text x="1196" y="206" font-size="12.5" fill="#334155">1 基础：fixed_margin_usdt ＞0 → 固定值，否则 availEq × margin_frac</text>
+    <text x="1196" y="226" font-size="12.5" fill="#334155">2 重力放大：gravity_enabled 且同向 → ×gravity_boost_mult</text>
+    <text x="1196" y="244" font-size="12.5" fill="#64748b">   受 max_gross_margin_frac 封顶；不足 min_ratio 退回基础仓</text>
+    <text x="1196" y="266" font-size="12.5" fill="#334155">3 凯莉乘数：单信号在线胜率 → p_eff → f* = p_eff − (1−p_eff)/b</text>
+    <text x="1196" y="284" font-size="12.5" fill="#64748b">   mult = f*/f_ref，clamp [0,2]；样本不足或 p_eff ＜0.45 → 1.0</text>
+    <text x="1196" y="306" font-size="12.5" fill="#334155">4 总预算：margin ≤ availEq × max_gross_margin_frac，否则跳过</text>
+  </g>
+
+  <!-- B -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="340" width="590" height="290" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+    <text x="1196" y="364" font-size="14" font-weight="700" fill="#064e3b">信号登记 s1–s9（只影响凯莉乘数，不是开仓必需）</text>
+    <text x="1196" y="388" font-size="12.5" fill="#334155">s1 严格收盘突破              s6 RSI 有空间（≥2 条未反向极值）</text>
+    <text x="1196" y="406" font-size="12.5" fill="#334155">s2 近突破                      s7 箱体质量（无纺锤否决 + 高度达标）</text>
+    <text x="1196" y="424" font-size="12.5" fill="#334155">s3 多周期 RSI + KDJ 同向      s8 Fib 回踩入场</text>
+    <text x="1196" y="442" font-size="12.5" fill="#334155">s4 重力节点同向                s9 失败箱体数 ≥ 阈值</text>
+    <text x="1196" y="460" font-size="12.5" fill="#64748b">s5 1s 挂撤成交                  s9u 上破失败 / s9d 下破失败</text>
+    <line x1="1196" y1="474" x2="1754" y2="474" stroke="#a7f3d0" stroke-width="1"/>
+    <text x="1196" y="496" font-size="12.5" fill="#334155">失败箱体：自上次止盈以来，监控块未产生有效突破的完整 5m 箱体数</text>
+    <text x="1196" y="514" font-size="12.5" fill="#334155">止盈成交 → 清零；止损/保本/时间/指标/转折离场 → 不清零</text>
+    <text x="1196" y="534" font-size="12.5" fill="#334155">每个信号维护 wins/n 与 gross_win/gross_loss；Laplace 平滑 α=β=1</text>
+    <text x="1196" y="554" font-size="12.5" fill="#334155">p_eff = 1 − Π(1 − λ·p_i)，λ=0.8；样本 ＜20 不参与</text>
+    <text x="1196" y="574" font-size="12.5" fill="#334155">统计只存进程内，重启归零；冷启动乘数固定 1.0</text>
+    <text x="1196" y="600" font-size="12.5" fill="#64748b">注意：失败箱体计数锚点 last_tp_ms 持久化在 btp1_state.json</text>
+  </g>
+
+  <!-- C -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="640" width="590" height="240" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.3"/>
+    <text x="1196" y="664" font-size="14" font-weight="700" fill="#0f172a">当前 okx_02.json 的 BTP1 全开状态</text>
+    <text x="1196" y="688" font-size="12.5" fill="#334155">保本 1.2R / 近突破 2bps / 箱体 + 监控纺锤否决：开</text>
+    <text x="1196" y="706" font-size="12.5" fill="#334155">指标共振 + RSI 尖峰 + 背离：开；Runner：开</text>
+    <text x="1196" y="724" font-size="12.5" fill="#334155">预测入场 / 1s 开仓挂撤 / 1s 离场挂撤：开（需 1s 样本）</text>
+    <text x="1196" y="742" font-size="12.5" fill="#334155">时间止损 8 根（Runner 26 根）：开</text>
+    <text x="1196" y="760" font-size="12.5" fill="#334155">转折点提前离场：开（允许亏损触发，阈值 −10000bps）</text>
+    <text x="1196" y="778" font-size="12.5" fill="#334155">重力节点 30/45 分，同向 ×1.5：开；信号凯莉：开</text>
+    <text x="1196" y="796" font-size="12.5" fill="#334155">同向叠加上限 3；固定保证金 100U；min_tp_bps = 14</text>
+    <text x="1196" y="814" font-size="12.5" fill="#64748b">Fib 回踩入场：关（fib_enabled=false）</text>
+    <text x="1196" y="840" font-size="12.5" fill="#475569">当前为“全开”实验配置，不等于默认值；默认大多为 false。</text>
+    <text x="1196" y="862" font-size="12.5" fill="#475569">排参时应以账户配置文件为准，不看 schema 默认。</text>
+  </g>
+
+  <!-- D -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="890" width="590" height="178" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="1196" y="914" font-size="14" font-weight="700" fill="#78350f">文档已规划、代码尚未实现（不在当前系统）</text>
+    <text x="1196" y="938" font-size="12.5" fill="#334155">规则 A 主力 K 线：盘中实体 ≥0.618×箱高 且 实体/振幅 ≥0.618</text>
+    <text x="1196" y="956" font-size="12.5" fill="#334155">   → 盘中立即市价入场（btp1_main_candle_entry）</text>
+    <text x="1196" y="974" font-size="12.5" fill="#334155">规则 B 衔接箱体：第 5 根收盘越过前 4 根箱沿，下一根前 5 秒仍在箱外</text>
+    <text x="1196" y="992" font-size="12.5" fill="#334155">   → 立即入场（btp1_box_join_entry）</text>
+    <text x="1196" y="1010" font-size="12.5" fill="#64748b">顺序 B → A → 常规；同一箱体只允许一次；缺 1s 样本 fail closed</text>
+    <text x="1196" y="1032" font-size="12.5" fill="#64748b">来源：docs/btp1_entry_20261207/README.md（未改代码）</text>
+    <text x="1196" y="1054" font-size="12.5" fill="#64748b">代码中 grep 不到 main_candle / box_join</text>
+  </g>
+
+  <!-- E -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="1078" width="590" height="210" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.3"/>
+    <text x="1196" y="1102" font-size="14" font-weight="700" fill="#881337">注意：6 个配置字段当前只校验、未参与计算</text>
+    <text x="1196" y="1126" font-size="12.5" fill="#334155">entry_quote_offset_bps / exit_quote_offset_bps</text>
+    <text x="1196" y="1144" font-size="12.5" fill="#334155">time_stop_exit_offset_bps（时间止损实际走市价）</text>
+    <text x="1196" y="1162" font-size="12.5" fill="#334155">kelly_fraction（乘数未再乘 0.25 分数凯莉）</text>
+    <text x="1196" y="1180" font-size="12.5" fill="#334155">div_confirm_bars（背离只判当前根，未做连续确认）</text>
+    <text x="1196" y="1198" font-size="12.5" fill="#334155">entry_partial_fill_accept（部分成交逻辑写死为接受）</text>
+    <text x="1196" y="1222" font-size="12.5" fill="#64748b">这 6 个字段能通过配置校验，但改值不会改变行为；</text>
+    <text x="1196" y="1240" font-size="12.5" fill="#64748b">排参/写配置时必须先确认对应代码路径是否真的读取。</text>
+    <text x="1196" y="1264" font-size="12.5" fill="#64748b">其余参数（rr、be、near、spin、RSI、runner、reversal 等）</text>
+    <text x="1196" y="1282" font-size="12.5" fill="#64748b">均已实际参与判定。</text>
+  </g>
+
+  <!-- F -->
+  <g filter="url(#shadow)">
+    <rect x="1180" y="1298" width="590" height="170" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.3"/>
+    <text x="1196" y="1322" font-size="14" font-weight="700" fill="#0f172a">状态与可重启性</text>
+    <text x="1196" y="1346" font-size="12.5" fill="#334155">持久化：last_exit_ms / last_tp_ms / active_side → btp1_state.json</text>
+    <text x="1196" y="1364" font-size="12.5" fill="#334155">signal_stats 与 pending_entry 只在进程内，重启归零</text>
+    <text x="1196" y="1382" font-size="12.5" fill="#334155">RSI / KDJ / ROE 峰值 / Runner 已过箱数：可由 K 线 + 杠杆重建</text>
+    <text x="1196" y="1400" font-size="12.5" fill="#334155">挂单与持仓归属以交易所快照为准，重启不重放历史决策</text>
+    <text x="1196" y="1418" font-size="12.5" fill="#64748b">决策只依赖：交易所状态 + 配置 + 已收盘 K 线 + 1s 样本</text>
+    <text x="1196" y="1440" font-size="12.5" fill="#64748b">Python 只执行 Rust 意图，不修补价格/数量</text>
+    <text x="1196" y="1458" font-size="12.5" fill="#64748b">平仓后整箱冷却，避免同一箱体反复进出</text>
+  </g>
+
+  <!-- ================= bottom summary ================= -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="1560" width="1730" height="110" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+    <text x="60" y="1586" font-size="15" font-weight="800" fill="#0f172a">阀门 / 决策计数（按代码实际执行路径）</text>
+    <text x="60" y="1612" font-size="13" fill="#334155">开仓链硬闸门 24 个：前置 7（参数 / K线 / 合约 / 归属 / 挂单 / 叠加 / 冷却）</text>
+    <text x="60" y="1632" font-size="13" fill="#334155">　箱体突破 8（箱体合法 / 高度 / 箱体纺锤 / 监控纺锤 / 严格突破 / 近突破 / 歧义 / 反向）</text>
+    <text x="60" y="1652" font-size="13" fill="#334155">　入场风控 9（预测条件 / Fib条件 / 入场窗口 / mark / 止损 / 成本 / 预算 / 杠杆 / 数量）</text>
+    <text x="980" y="1612" font-size="13" fill="#334155">持仓链决策 14 项：强平 2 · 保本 2 · 时间止损 1 · 止损维持 1</text>
+    <text x="980" y="1632" font-size="13" fill="#334155">　主动提前离场 6（转折 / Runner极值 / Runner停滞 / 指标 / RSI尖峰 / 背离）</text>
+    <text x="980" y="1652" font-size="13" fill="#334155">　特殊单维护 1 · 固定止盈 1 → 共 9 种主动离场原因 + 1 个兜底止盈</text>
+    <text x="1450" y="1612" font-size="13" fill="#334155">仓位/执行 7 项：</text>
+    <text x="1450" y="1632" font-size="13" fill="#334155">基础仓位 · 重力 · 凯莉 · 总预算</text>
+    <text x="1450" y="1652" font-size="13" fill="#334155">杠杆 · 数量取整 · 1s 挂撤</text>
+  </g>
+
+  <!-- legend -->
+  <g>
+    <text x="60" y="1712" font-size="12.5" fill="#475569">图例：</text>
+    <rect x="110" y="1700" width="16" height="16" rx="3" fill="#eff6ff" stroke="#2563eb"/>
+    <text x="132" y="1713" font-size="12" fill="#475569">前置/执行闸门</text>
+    <rect x="250" y="1700" width="16" height="16" rx="3" fill="#fffbeb" stroke="#d97706"/>
+    <text x="272" y="1713" font-size="12" fill="#475569">风控拒绝闸门</text>
+    <rect x="390" y="1700" width="16" height="16" rx="3" fill="#ecfdf5" stroke="#059669"/>
+    <text x="412" y="1713" font-size="12" fill="#475569">入场信号/判定</text>
+    <rect x="530" y="1700" width="16" height="16" rx="3" fill="#fef2f2" stroke="#dc2626"/>
+    <text x="552" y="1713" font-size="12" fill="#475569">强平/保护性止损</text>
+    <rect x="680" y="1700" width="16" height="16" rx="3" fill="#f5f3ff" stroke="#7c3aed"/>
+    <text x="702" y="1713" font-size="12" fill="#475569">主动提前离场</text>
+    <rect x="820" y="1700" width="16" height="16" rx="3" fill="#eef2ff" stroke="#4338ca"/>
+    <text x="842" y="1713" font-size="12" fill="#475569">仓位规模</text>
+    <rect x="930" y="1700" width="16" height="16" rx="3" fill="#f1f5f9" stroke="#475569"/>
+    <text x="952" y="1713" font-size="12" fill="#475569">数据/参数/状态</text>
+    <line x1="1090" y1="1708" x2="1130" y2="1708" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="1140" y="1713" font-size="12" fill="#475569">有仓 → 持仓链</text>
+    <text x="1300" y="1713" font-size="12" fill="#64748b">优先级：数字越小越先执行；同一 tick 多条命中只执行最高优先级一条。</text>
+  </g>
+</svg>
