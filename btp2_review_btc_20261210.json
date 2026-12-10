@@ -2,22 +2,22 @@
  "start_ms": 1796832000000,
  "end_ms": 1796918340000,
  "starting_balance_usdt": 10000.0,
- "final_equity": -4642.557614514241,
- "net_pnl": -14642.55761451424,
- "return_pct": -146.42557614514243,
- "realized_pnl": -9273.17072489969,
+ "final_equity": -4918.427632074229,
+ "net_pnl": -14918.427632074228,
+ "return_pct": -149.1842763207423,
+ "realized_pnl": -9446.846024899678,
  "unrealized_pnl": 0.0,
- "fees_paid": 5369.386889614552,
- "max_drawdown_pct": 146.4255761451424,
- "ticks": 866,
+ "fees_paid": 5471.581607174552,
+ "max_drawdown_pct": 149.1842763207423,
+ "ticks": 888,
  "entry_fast_mode": "legacy_5m",
  "entry_quote_mode": "legacy_1m",
- "fill_count": 314,
- "open_fills": 157,
- "close_fills": 157,
+ "fill_count": 320,
+ "open_fills": 160,
+ "close_fills": 160,
  "close_wins": 25,
- "close_losses": 132,
- "win_rate_pct": 15.92356687898089,
+ "close_losses": 135,
+ "win_rate_pct": 15.625,
  "skipped_below_min": 0,
  "liquidation_count": 0,
  "liquidations": [],
@@ -3485,33 +3485,118 @@
   [
    1796883960000,
    -4642.557614514241
+  ],
+  [
+   1796884020000,
+   -4657.2684694742375
+  ],
+  [
+   1796884080000,
+   -4705.931600649232
+  ],
+  [
+   1796884140000,
+   -4705.931600649232
+  ],
+  [
+   1796884200000,
+   -4705.931600649232
+  ],
+  [
+   1796884260000,
+   -4705.931600649232
+  ],
+  [
+   1796884320000,
+   -4705.931600649232
+  ],
+  [
+   1796884380000,
+   -4705.931600649232
+  ],
+  [
+   1796884440000,
+   -4705.931600649232
+  ],
+  [
+   1796884500000,
+   -4705.931600649232
+  ],
+  [
+   1796884560000,
+   -4705.931600649232
+  ],
+  [
+   1796884620000,
+   -4705.931600649232
+  ],
+  [
+   1796884680000,
+   -4705.931600649232
+  ],
+  [
+   1796884740000,
+   -4705.931600649232
+  ],
+  [
+   1796884800000,
+   -4705.931600649232
+  ],
+  [
+   1796884860000,
+   -4705.931600649232
+  ],
+  [
+   1796884920000,
+   -4705.931600649232
+  ],
+  [
+   1796884980000,
+   -4708.954600649235
+  ],
+  [
+   1796885040000,
+   -4869.598052724234
+  ],
+  [
+   1796885100000,
+   -4918.427632074229
+  ],
+  [
+   1796885160000,
+   -4918.427632074229
+  ],
+  [
+   1796885220000,
+   -4918.427632074229
+  ],
+  [
+   1796885280000,
+   -4918.427632074229
   ]
  ],
  "decision_counts": {
-  "BTC-USDT-SWAP|-|btp1_cost_gate": 8,
+  "BTC-USDT-SWAP|-|btp1_cost_gate": 11,
   "BTC-USDT-SWAP|-|btp1_entry": 12,
-  "BTC-USDT-SWAP|-|btp1_entry_window_missed": 79,
+  "BTC-USDT-SWAP|-|btp1_entry_window_missed": 85,
   "BTC-USDT-SWAP|-|btp1_gravity_boost": 1,
   "BTC-USDT-SWAP|-|btp1_manage_exits": 23,
-  "BTC-USDT-SWAP|-|btp1_monitor_spin_veto": 17,
   "BTC-USDT-SWAP|-|btp1_no_budget": 8,
-  "BTC-USDT-SWAP|-|btp1_no_stop_force_exit": 132,
-  "BTC-USDT-SWAP|-|btp1_spin_no_history": 10,
-  "BTC-USDT-SWAP|-|btp1_spin_veto": 8,
-  "BTC-USDT-SWAP|-|btp1_stack_limit": 167,
-  "BTC-USDT-SWAP|-|btp2": 307,
+  "BTC-USDT-SWAP|-|btp1_no_stop_force_exit": 135,
+  "BTC-USDT-SWAP|-|btp1_stack_limit": 170,
+  "BTC-USDT-SWAP|-|btp2": 317,
   "BTC-USDT-SWAP|-|btp2_box_atr_fail": 14,
-  "BTC-USDT-SWAP|-|btp2_no_runbox": 161,
-  "BTC-USDT-SWAP|-|btp2_runbox_short": 160,
-  "BTC-USDT-SWAP|-|btp2_wait": 175,
+  "BTC-USDT-SWAP|-|btp2_no_runbox": 165,
+  "BTC-USDT-SWAP|-|btp2_runbox_short": 164,
+  "BTC-USDT-SWAP|-|btp2_wait": 179,
   "BTC-USDT-SWAP|-|btp2_warmup": 49,
-  "BTC-USDT-SWAP|-|sizer_fixed": 317,
+  "BTC-USDT-SWAP|-|sizer_fixed": 327,
   "BTC-USDT-SWAP|-|sizer_kelly": 1,
   "BTC-USDT-SWAP|long|btp1_entry": 5,
-  "BTC-USDT-SWAP|long|btp1_force_exit": 70,
+  "BTC-USDT-SWAP|long|btp1_force_exit": 71,
   "BTC-USDT-SWAP|long|btp1_sl": 9,
   "BTC-USDT-SWAP|long|btp1_tp": 10,
-  "BTC-USDT-SWAP|long|btp2_sc1_long_cont": 127,
+  "BTC-USDT-SWAP|long|btp2_sc1_long_cont": 129,
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=48649.925200000005": 2,
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=48711.1578": 2,
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=48855.2162": 3,
@@ -3519,10 +3604,10 @@
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=49548.7458": 3,
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=50066.208399999996": 1,
   "BTC-USDT-SWAP|long|btp2_sc4_short_exhaust;hp=50140.477399999996": 3,
-  "BTC-USDT-SWAP|long|btp2_sl": 163,
-  "BTC-USDT-SWAP|long|btp2_tp": 163,
+  "BTC-USDT-SWAP|long|btp2_sl": 171,
+  "BTC-USDT-SWAP|long|btp2_tp": 171,
   "BTC-USDT-SWAP|short|btp1_entry": 6,
-  "BTC-USDT-SWAP|short|btp1_force_exit": 62,
+  "BTC-USDT-SWAP|short|btp1_force_exit": 64,
   "BTC-USDT-SWAP|short|btp1_sl": 13,
   "BTC-USDT-SWAP|short|btp1_tp": 11,
   "BTC-USDT-SWAP|short|btp2+btp1_sl": 1,
@@ -3554,9 +3639,9 @@
   "BTC-USDT-SWAP|short|btp2_sc2_long_exhaust;hp=50823.659400000004": 1,
   "BTC-USDT-SWAP|short|btp2_sc2_long_exhaust;hp=50871.6294": 2,
   "BTC-USDT-SWAP|short|btp2_sc2_long_exhaust;hp=50930.8072": 3,
-  "BTC-USDT-SWAP|short|btp2_sc3_short_cont": 95,
-  "BTC-USDT-SWAP|short|btp2_sl": 143,
-  "BTC-USDT-SWAP|short|btp2_tp": 143
+  "BTC-USDT-SWAP|short|btp2_sc3_short_cont": 103,
+  "BTC-USDT-SWAP|short|btp2_sl": 145,
+  "BTC-USDT-SWAP|short|btp2_tp": 145
  },
  "band_series": [],
  "orders": [
@@ -14629,6 +14714,336 @@
    "size": 1.0,
    "symbol": "BTC-USDT-SWAP",
    "ts_ms": 1796883900000
+  },
+  {
+   "order_type": "market",
+   "price": 48680.2748,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884020000
+  },
+  {
+   "order_type": "limit",
+   "price": 48734.1,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884020000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48777.501599999996,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884020000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48712.3992,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884020000
+  },
+  {
+   "order_type": "limit",
+   "price": 48734.1,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884080000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48777.501599999996,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884080000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48712.3992,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884080000
+  },
+  {
+   "order_type": "limit",
+   "price": 48734.1,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884140000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48777.501599999996,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884140000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48712.3992,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884140000
+  },
+  {
+   "order_type": "limit",
+   "price": 48635.45,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884620000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48708.577999999994,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884620000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48598.886,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884620000
+  },
+  {
+   "order_type": "limit",
+   "price": 48635.45,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884680000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48708.577999999994,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884680000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48598.886,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884680000
+  },
+  {
+   "order_type": "limit",
+   "price": 48635.45,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884740000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48708.577999999994,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884740000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48598.886,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884740000
+  },
+  {
+   "order_type": "limit",
+   "price": 48615.0,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884920000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48683.534400000004,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884920000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48580.7328,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884920000
+  },
+  {
+   "order_type": "market",
+   "price": 48615.0,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884980000
+  },
+  {
+   "order_type": "limit",
+   "price": 48615.0,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884980000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48683.534400000004,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884980000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48580.7328,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884980000
+  },
+  {
+   "order_type": "market",
+   "price": 48615.0,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885040000
+  },
+  {
+   "order_type": "limit",
+   "price": 48647.8,
+   "reason": "btp2_sc1_long_cont",
+   "reduce_only": false,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885220000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48532.7136,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885220000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48705.3432,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885220000
+  },
+  {
+   "order_type": "limit",
+   "price": 48647.8,
+   "reason": "btp2_sc1_long_cont",
+   "reduce_only": false,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885280000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48532.7136,
+   "reason": "btp2_sl",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885280000
+  },
+  {
+   "order_type": "trigger",
+   "price": 48705.3432,
+   "reason": "btp2_tp",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885280000
   }
  ],
  "fills": [
@@ -19027,6 +19442,90 @@
    "size": 1.0,
    "symbol": "BTC-USDT-SWAP",
    "ts_ms": 1796883960000
+  },
+  {
+   "fee": 9.73605496,
+   "leverage": 100.0,
+   "opened_ms": 1796884020000,
+   "pnl": 0.0,
+   "price": 48680.2748,
+   "reason": "btp2_sc4_short_exhaust;hp=48649.925200000005",
+   "reduce_only": false,
+   "side": "long",
+   "signals": [
+    "btp2"
+   ],
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884020000
+  },
+  {
+   "fee": 24.325481175000004,
+   "leverage": 100.0,
+   "pnl": -29.31244999999035,
+   "price": 48650.96235000001,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "long",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884080000
+  },
+  {
+   "fee": 9.723,
+   "leverage": 100.0,
+   "opened_ms": 1796884980000,
+   "pnl": 0.0,
+   "price": 48615.0,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "signals": [
+    "btp2"
+   ],
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796884980000
+  },
+  {
+   "fee": 24.316302075,
+   "leverage": 100.0,
+   "pnl": -17.60414999999921,
+   "price": 48632.60415,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885040000
+  },
+  {
+   "fee": 9.723,
+   "leverage": 100.0,
+   "opened_ms": 1796885040000,
+   "pnl": 0.0,
+   "price": 48615.0,
+   "reason": "btp2_sc3_short_cont",
+   "reduce_only": false,
+   "side": "short",
+   "signals": [
+    "btp2"
+   ],
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885040000
+  },
+  {
+   "fee": 24.37087935,
+   "leverage": 100.0,
+   "pnl": -126.7586999999985,
+   "price": 48741.7587,
+   "reason": "btp1_force_exit",
+   "reduce_only": true,
+   "side": "short",
+   "size": 1.0,
+   "symbol": "BTC-USDT-SWAP",
+   "ts_ms": 1796885100000
   }
  ],
  "open_positions": [],
@@ -19070,11 +19569,29 @@
   {
    "symbol": "BTC-USDT-SWAP",
    "side": "long",
-   "price": 48680.2748,
+   "price": 48647.8,
    "size": 1.0,
    "reduce_only": false,
-   "reason": "btp2_sc4_short_exhaust;hp=48649.925200000005",
-   "ts_ms": 1796883540000
+   "reason": "btp2_sc1_long_cont",
+   "ts_ms": 1796885280000
+  },
+  {
+   "symbol": "BTC-USDT-SWAP",
+   "side": "short",
+   "price": 48532.7136,
+   "size": 1.0,
+   "reduce_only": true,
+   "reason": "btp2_sl",
+   "ts_ms": 1796885280000
+  },
+  {
+   "symbol": "BTC-USDT-SWAP",
+   "side": "short",
+   "price": 48705.3432,
+   "size": 1.0,
+   "reduce_only": true,
+   "reason": "btp2_tp",
+   "ts_ms": 1796885280000
   }
  ]
 }

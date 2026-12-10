@@ -232,12 +232,6 @@ class Btp1Config(BaseModel):
     near_breakout_bps: float = Field(default=2.0, ge=0, le=100)
     # 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
     near_min_body_frac: float = Field(default=0.5, ge=0, le=1)
-    # 判断“此前明显涨/跌”的回看根数。
-    spin_trend_bars: int = Field(default=10, ge=1, le=1440)
-    # 判断“此前明显涨/跌”的累计幅度（百分数）。
-    spin_trend_move_pct: float = Field(default=0.5, ge=0, le=100)
-    # 纺锤线：实体/收盘价 ≤ 该比例，且上下影都大于实体（0.00038 = 0.038%）。
-    spin_body_pct: float = Field(default=0.00038, gt=0, le=1)
     # 箱体趋势最小涨跌幅（百分数）：本箱收盘相对上一箱收盘不足它不判趋势。
     box_trend_min_pct: float = Field(default=0.05, ge=0, le=100)
     # 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，

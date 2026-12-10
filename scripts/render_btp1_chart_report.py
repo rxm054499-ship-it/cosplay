@@ -55,12 +55,11 @@ KIND_COLORS = [
     "#ef4444", "#f97316", "#dc2626", "#ea580c",
     "#22c55e", "#e11d48", "#64748b", "#0891b2",
 ]
-# kind 分组（前端过滤）— 2/5/7/9 已废弃，不出现在分组中
+# kind 分组（前端过滤）— 2/5/6/7/8/9 已废弃/不绘制
 KIND_GROUP = {
     "btp1":      [0, 1, 4],
     "none":      [3],
-    "btp2":      [6, 8],
-    "btp2_sc":   [10, 11, 12, 13],
+    "btp2":      [10, 11, 12, 13],  # 四种入场场景
 }
 # 开仓委托 reason -> 报告里的入场方式
 ENTRY_MODE_CN = {
@@ -434,24 +433,8 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
     known_by_ts = {k["ts"]: k for k in known}
     bar_by_ts = {int(b["ts_ms"]): b for b in bars}
 
-    # ---- 4. 先加候选趋势箱体（kind 6/8）----
+    # ---- 4. 只做入场场景判定（kind 10-13），不画候选层 ----
     btp2_boxes: list[list] = []
-    for i in range(1, len(known)):
-        b0, b1 = known[i - 1], known[i]
-        h1 = b1["up"] - b1["low"]
-        if h1 < min_atr_ratio * atr:
-            continue
-        r0 = b0["up"] - b0["low"]
-        ts = b1["ts"]
-        mon_end = ts + BOX_MS
-        ext = mon_end
-
-        if _is_super_up(b0, b1):
-            btp2_boxes.append([ts, mon_end, b1["up"], b1["low"], KIND_BTP2_SUPER_UP, ext, 0,
-                               "BTP2·超级上涨", KIND_COLORS[KIND_BTP2_SUPER_UP]])
-        elif _is_super_down(b0, b1):
-            btp2_boxes.append([ts, mon_end, b1["up"], b1["low"], KIND_BTP2_SUPER_DOWN, ext, 0,
-                               "BTP2·超级下跌", KIND_COLORS[KIND_BTP2_SUPER_DOWN]])
 
     # ---- 5. 复刻 detect_entry：对每对 (b0, b1) 取下一个 runbox 的 k0/k1 ----
     tol = tolerance_bps
@@ -461,20 +444,15 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
         runbox_ts = b1["ts"] + BOX_MS  # runbox 开始时刻
 
         # 判定时机 = runbox.ts + 2*BAR_MS（k0, k1 都收完）
-        # 需要 runbox 至少有 k0, k1 两根
+        # Rust 实盘此刻只能看到 k0、k1 两根 —— 严格对齐，不能泄露 k2+
         k0 = bar_by_ts.get(runbox_ts)
         k1 = bar_by_ts.get(runbox_ts + BAR_MS)
         if k0 is None or k1 is None or not good_bar(k0) or not good_bar(k1):
             continue
 
-        # runbox 整体 high/low（用已有的 k0, k1 先做，完整 runbox 还没收完，
-        # Rust 侧也是用 runbox.low / runbox.high = k0/k1 的极值 + 后续可能的 bar）
-        # 为了和 Rust 口径对齐，我们收集 runbox 下所有已存在的 bar
-        rb_bars = [b for b in bars if runbox_ts <= int(b["ts_ms"]) < runbox_ts + BOX_MS]
-        if len(rb_bars) < 2:
-            continue
-        rb_low = min(float(b["low"]) for b in rb_bars)
-        rb_up = max(float(b["high"]) for b in rb_bars)
+        # runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**）
+        rb_low = min(float(k0["low"]), float(k1["low"]))
+        rb_up = max(float(k0["high"]), float(k1["high"]))
 
         # ATR 合格校验
         h1 = b1["up"] - b1["low"]
@@ -1023,10 +1001,13 @@ function render(sym){
   const FIB_COLORS=['#94a3b8','#64748b','#475569','#334155','#94a3b8'];
   for(const bx of d.boxes){
     const [bs,be,up,low,kind,ext,hot,lab,dcol]=bx;
-    if(!(kind===3?s.none&&s.show[3]:
-         kind>=0&&kind<=5?s.btp1&&s.show[kind]:
-         (kind===6||kind===8)?s.btp2:
-         kind>=10&&kind<=13?s.btp2_sc&&s.show[kind]:false))continue;
+    // 过滤规则：
+    //   kind=3 底层箱体 → 永远画（背景参考，不受任何策略开关控制）
+    //   kind 0,1,4      → s.btp1 && s.show[kind]（BTP1 边框标记）
+    //   kind 10-13      → s.btp2 && s.show[kind]（BTP2 场景填充）
+    if(!(kind===3?true:
+         (kind===0||kind===1||kind===4)?s.btp1&&s.show[kind]:
+         kind>=10&&kind<=13?s.btp2&&s.show[kind]:false))continue;
     if(be<ws0||bs>=we0)continue;
     const col=KIND_COLORS[kind],x1=tx(bs),x2=tx(be),x3=tx(ext);
     const label=lab||KIND_CN[kind],dc=dcol||col;
@@ -1042,7 +1023,7 @@ function render(sym){
       parts.push('<text x="'+xAmp+'" y="'+yAmp+'" font-size="8.5" font-weight="600" fill="'+col+'" opacity="'+Math.max(0.55,op)+'" stroke="#fff" stroke-width="2" paint-order="stroke">'+ampTxt+'</text>');
     }
     // 斐波那契回撤线（只画 box 内部 x1→x2，不延伸到 ext）
-    if((s.btp1||s.btp2)&&s.fib){
+    if(s.fib){
       const xF1=Math.max(L,x1),xF2=Math.min(L+PW,x2);
       if(xF2>xF1){
         for(let fi=0;fi<FIB_RATIOS.length;fi++){
@@ -1174,7 +1155,7 @@ function render(sym){
 function init(sym){
   const d=DATA[sym],first=d.first||d.start;
   STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,
-    btp1:true,none:true,btp2:true,btp2_sc:true,grav:true,fib:true,
+    btp1:true,none:true,btp2:true,grav:true,fib:true,
     show:[true,true,true,true,true,true,false,false,false,false,true,true,true,true]};
   const svg=document.getElementById('svg-'+sym),tip=document.getElementById('tip-'+sym);
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
@@ -1223,7 +1204,7 @@ function init(sym){
     const k=+btn.dataset.kind,s=STATE[sym];
     const pKey=btn.dataset.parent;
     if((pKey==='btp1'&&!s.btp1)||(pKey==='none'&&!s.none)
-       ||(pKey==='btp2'&&!s.btp2)||(pKey==='btp2_sc'&&!s.btp2_sc))return;
+       ||(pKey==='btp2'&&!s.btp2))return;
     s.show[k]=!s.show[k];
     btn.classList.toggle('on',s.show[k]);render(sym);}));
   // 主组 checkbox 联动（勾/关 → 子组级联显影）
@@ -1245,11 +1226,6 @@ function init(sym){
       panel.querySelectorAll('[data-parent="btp2"][data-kind]').forEach(b=>{
         b.style.opacity=newVal?'':'0.3';
       });
-    }else if(pKey==='btp2_sc'){
-      s.btp2_sc=newVal;
-      panel.querySelectorAll('[data-parent="btp2_sc"][data-kind]').forEach(b=>{
-        b.style.opacity=newVal?'':'0.3';
-      });
     }else if(pKey==='grav'){
       s.grav=newVal;
     }else if(pKey==='fib'){
@@ -1263,7 +1239,6 @@ function init(sym){
     if(pKey==='btp1')cb.checked=s.btp1;
     else if(pKey==='none')cb.checked=s.none;
     else if(pKey==='btp2')cb.checked=s.btp2;
-    else if(pKey==='btp2_sc')cb.checked=s.btp2_sc;
     else if(pKey==='grav')cb.checked=s.grav;
     else if(pKey==='fib')cb.checked=s.fib;
   });
@@ -1310,30 +1285,25 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='range' id='lab-{sym}'></span>
   </div>
   <div class='controls'>
-    <span class='lbl'>箱体
+    <span class='lbl'>箱体边框
       <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label>
       <button class='chip on' data-kind='0' data-parent='btp1'><i style='background:#0ea5e9'></i>严格突破</button>
       <button class='chip on' data-kind='1' data-parent='btp1'><i style='background:#f59e0b'></i>近突破</button>
       <button class='chip on' data-kind='4' data-parent='btp1'><i style='background:#0d9488'></i>末根破沿</button>
     </span>
     <span class='sep'></span>
-    <label class='parent-cb'><input type='checkbox' data-parent='none' checked><b>无信号</b></label>
-    <span class='sep'></span>
-    <span class='lbl'>BTP2 候选
-      <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>趋势箱体</b></label>
-    </span>
-    <span class='sep'></span>
     <span class='lbl'>BTP2 入场场景
-      <label class='parent-cb'><input type='checkbox' data-parent='btp2_sc' checked><b>场景</b></label>
-      <button class='chip on' data-kind='10' data-parent='btp2_sc'><i style='background:#22c55e'></i>一·多延续</button>
-      <button class='chip on' data-kind='11' data-parent='btp2_sc'><i style='background:#e11d48'></i>二·空衰减→空</button>
-      <button class='chip on' data-kind='12' data-parent='btp2_sc'><i style='background:#64748b'></i>三·空延续</button>
-      <button class='chip on' data-kind='13' data-parent='btp2_sc'><i style='background:#0891b2'></i>四·多衰减→多</button>
+      <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label>
+      <button class='chip on' data-kind='10' data-parent='btp2'><i style='background:#22c55e'></i>一·多延续</button>
+      <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·空衰减</button>
+      <button class='chip on' data-kind='12' data-parent='btp2'><i style='background:#64748b'></i>三·空延续</button>
+      <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·多衰减</button>
     </span>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='grav' checked><b>重力节点</b></label>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='fib' checked><b>斐波那契</b></label>
+    <span class='hint'>5m 底层箱体永远显示，不受策略开关影响</span>
   </div>
   <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ</div>
   <svg id='svg-{sym}' class='chart' viewBox='0 0 1180 510' preserveAspectRatio='xMidYMid meet'></svg>
@@ -1415,16 +1385,25 @@ def main() -> int:
 
     # 规则触发汇总：列出全部 decision_counts 中出现的 reason key，不做前缀筛选
     # key 格式 "symbol|side|code"，按 code 聚合同一 code 在多币种上的总和
+    # 归一化：剥离 btp2 硬保护位 ";hp=xxx"、合并策略 "btp2+btp1" 拆成单策略 code
+    def _normalize(code: str) -> str:
+        # 去掉 BTP2 硬保护位 "btp2_sc2_long_exhaust;hp=48682.9692" → "btp2_sc2_long_exhaust"
+        if ";hp=" in code:
+            code = code.split(";hp=")[0]
+        # 去掉 "btp2+btp1_xxx" 的前缀，归入 btp1_xxx 或 btp2 自身
+        if code.startswith("btp2+btp1_"):
+            code = "btp" + code.split("btp1_", 1)[1]
+        if code.startswith("btp1+btp2"):
+            code = "btp" + code.split("btp2_", 1)[1]
+        return code
+
     dc = result.get("decision_counts", {})
     from collections import defaultdict
     code_total: dict[str, int] = defaultdict(int)
     for full_key, cnt in dc.items():
-        # full_key = "SYMBOL|side|REASON_CODE" 或 "SYMBOL|-|REASON_CODE"
         parts = full_key.split("|")
-        if len(parts) == 3:
-            code_total[parts[2]] += int(cnt)
-        else:
-            code_total[full_key] += int(cnt)
+        raw = parts[2] if len(parts) == 3 else full_key
+        code_total[_normalize(raw)] += int(cnt)
     rows = "".join(
         f"<tr><td>{reason_label(code)}</td><td>{cnt}</td></tr>"
         for code, cnt in sorted(code_total.items(), key=lambda kv: -kv[1])

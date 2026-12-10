@@ -331,12 +331,6 @@ pub struct Btp1Params {
     pub near_breakout_bps: f64,
     /// 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
     pub near_min_body_frac: f64,
-    /// 判断“此前明显涨/跌”的回看根数。
-    pub spin_trend_bars: usize,
-    /// 判断“此前明显涨/跌”的累计幅度（百分数，例如 0.5 = 0.5%）。
-    pub spin_trend_move_pct: f64,
-    /// 纺锤线实体/收盘价阈值（0.00075 = 0.075%）；实体小于等于它且上下影都大于实体即纺锤。
-    pub spin_body_pct: f64,
     /// 箱体趋势最小涨跌幅（百分数，0.05 = 0.05%）：本箱收盘相对上一箱收盘不足该值不判趋势。
     pub box_trend_min_pct: f64,
     /// 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
@@ -694,9 +688,6 @@ pub mod tests_support {
             be_buffer_bps: 12.0,
             near_breakout_bps: 2.0,
             near_min_body_frac: 0.5,
-            spin_trend_bars: 10,
-            spin_trend_move_pct: 0.5,
-            spin_body_pct: 0.00038,
             box_trend_min_pct: 0.05,
             touch_entry_enabled: true,
             touch_min_count: 2,

@@ -68,9 +68,6 @@ pub fn calc_symbol(
         || !p.near_min_body_frac.is_finite()
         || p.near_min_body_frac < 0.0
         || p.near_min_body_frac > 1.0
-        || p.spin_trend_bars == 0
-        || !p.spin_trend_move_pct.is_finite()
-        || p.spin_trend_move_pct < 0.0
         || !matches!(p.r_mode.as_str(), "entry_stop" | "avg_open_extreme")
         || !p.min_tp_bps.is_finite()
         || p.min_tp_bps < 0.0
@@ -273,19 +270,6 @@ pub fn calc_symbol(
             continue;
         }
 
-        // 箱体内出现“逆势纺锤线”时，只否决顺势那一侧；反向突破仍可执行。
-        let veto_side = match spin_veto_side(candles, &box_rows, p) {
-            SpinVeto::None => None,
-            SpinVeto::MissingHistory => {
-                trace.push(reason(symbol, "btp1_spin_no_history"));
-                None
-            }
-            SpinVeto::Veto(side) => {
-                trace.push(reason(symbol, "btp1_spin_veto"));
-                Some(side)
-            }
-        };
-
         let near_tol = p.near_breakout_bps / 10_000.0;
         let breakout = match first_breakout(
             candles,
@@ -296,7 +280,6 @@ pub fn calc_symbol(
             now,
             near_tol,
             p.near_min_body_frac,
-            veto_side,
             symbol,
             trace,
         ) {
@@ -306,7 +289,7 @@ pub fn calc_symbol(
                 if p.pred_entry_enabled && mon_end > now && now >= mon_start {
                     if let Some((side, price, size, leverage, signals)) = try_pred_entry(
                         snapshot, symbol, p, inst, candles, &state, box_start, mon_start, mon_end,
-                        upper, lower, veto_side, now, trace,
+                        upper, lower, now, trace,
                     ) {
                         if let Some(pos) = held {
                             if pos.side != side {
@@ -392,7 +375,6 @@ pub fn calc_symbol(
                 &state,
                 side,
                 Some(BreakoutKind::Strict),
-                veto_side,
                 true,
             );
             let margin = entry_margin(snapshot, p, side, now, candles)
@@ -486,7 +468,6 @@ pub fn calc_symbol(
             &state,
             side,
             Some(breakout.kind),
-            veto_side,
             false,
         );
         let margin =
@@ -1418,7 +1399,6 @@ fn entry_signal_ids(
     state: &Btp1RuntimeState,
     side: Side,
     kind: Option<BreakoutKind>,
-    veto_side: Option<Side>,
     is_fib: bool,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -1443,10 +1423,8 @@ fn entry_signal_ids(
     if rsi_room(candles, side, p, now) == Some(true) {
         out.push("s6".into());
     }
-    // 走到入场说明箱体有效、高度达标，且该方向未被纺锤否决。
-    if veto_side != Some(side) {
-        out.push("s7".into());
-    }
+    // 走到入场说明箱体有效、高度达标。
+    out.push("s7".into());
     if is_fib {
         out.push("s8".into());
     }
@@ -1561,10 +1539,6 @@ fn failed_boxes(
             b += block;
             continue;
         }
-        let veto_side = match spin_veto_side(candles, &box_rows, p) {
-            SpinVeto::Veto(side) => Some(side),
-            _ => None,
-        };
         let mon_start = b + block;
         let mon_end = mon_start + block;
         let hit = monitor_breakout_side(
@@ -1575,7 +1549,6 @@ fn failed_boxes(
             lower,
             near_tol,
             p.near_min_body_frac,
-            veto_side,
             now,
         );
         if hit.is_none() {
@@ -1605,7 +1578,7 @@ fn failed_boxes(
     Some(stats)
 }
 
-/// 监控块内第一笔有效突破（严格/近突破，含前序触沿与纺锤否决），只返回方向。
+/// 监控块内第一笔有效突破（严格/近突破，含前序触沿条件），只返回方向。
 fn monitor_breakout_side(
     candles: &[Candle],
     start: i64,
@@ -1614,7 +1587,6 @@ fn monitor_breakout_side(
     lower: f64,
     near_tol: f64,
     min_body_frac: f64,
-    veto_side: Option<Side>,
     now: i64,
 ) -> Option<Side> {
     let idx = candles.partition_point(|c| c.ts_ms < start);
@@ -1626,11 +1598,7 @@ fn monitor_breakout_side(
             return None;
         }
         match candle_breakout(candle, upper, lower, near_tol, min_body_frac) {
-            BreakoutSignal::None => {
-                if is_spinning_top(candle).is_some() {
-                    return None;
-                }
-            }
+            BreakoutSignal::None => {}
             BreakoutSignal::Ambiguous => {}
             BreakoutSignal::Hit(side, kind) => {
                 if kind == BreakoutKind::Near
@@ -1644,9 +1612,6 @@ fn monitor_breakout_side(
                         near_tol,
                     )
                 {
-                    continue;
-                }
-                if veto_side == Some(side) {
                     continue;
                 }
                 return Some(side);
@@ -2477,7 +2442,6 @@ fn try_pred_entry(
     mon_end: i64,
     upper: f64,
     lower: f64,
-    veto_side: Option<Side>,
     now: i64,
     trace: &mut Vec<DecisionTrace>,
 ) -> Option<(Side, f64, f64, f64, Vec<String>)> {
@@ -2503,9 +2467,6 @@ fn try_pred_entry(
         (false, true) => Side::Short,
         _ => return None,
     };
-    if veto_side == Some(side) {
-        return None;
-    }
     let stop = match side {
         Side::Long => bar.low,
         Side::Short => bar.high,
@@ -2525,7 +2486,7 @@ fn try_pred_entry(
         .available_usdt
         .unwrap_or(snapshot.balance_usdt)
         .max(0.0);
-    let signals = entry_signal_ids(candles, p, now, state, side, None, veto_side, false);
+    let signals = entry_signal_ids(candles, p, now, state, side, None, false);
     let margin = entry_margin(snapshot, p, side, now, candles)
         * kelly_margin_mult(state, &signals, p);
     if margin > base_margin(snapshot, p) + 1e-9 {
@@ -2658,13 +2619,6 @@ struct BreakoutHit<'a> {
     kind: BreakoutKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SpinVeto {
-    None,
-    Veto(Side),
-    MissingHistory,
-}
-
 /// 单根 K 线的突破信号：严格收盘突破优先；否则看“近突破”候选（盘中刺破 + 收盘距沿在容差内 + 实体占比达标）。
 fn candle_breakout(
     candle: &Candle,
@@ -2775,7 +2729,6 @@ fn first_breakout<'a>(
     now: i64,
     near_tol: f64,
     min_body_frac: f64,
-    veto_side: Option<Side>,
     symbol: &str,
     trace: &mut Vec<DecisionTrace>,
 ) -> Option<BreakoutHit<'a>> {
@@ -2791,13 +2744,7 @@ fn first_breakout<'a>(
             return None;
         }
         match candle_breakout(candle, upper, lower, near_tol, min_body_frac) {
-            BreakoutSignal::None => {
-                // 监控块内、突破前出现纺锤线：本箱体直接放弃（双向都不做）。
-                if is_spinning_top(candle).is_some() {
-                    trace.push(reason(symbol, "btp1_monitor_spin_veto"));
-                    return None;
-                }
-            }
+            BreakoutSignal::None => {}
             BreakoutSignal::Ambiguous => {
                 trace.push(reason(symbol, "btp1_breakout_ambiguous"));
             }
@@ -2815,65 +2762,11 @@ fn first_breakout<'a>(
                 {
                     continue;
                 }
-                // 顺势侧被纺锤线否决时跳过该次突破，继续扫描反向突破。
-                if veto_side == Some(side) {
-                    continue;
-                }
                 return Some(BreakoutHit { candle, side, kind });
             }
         }
     }
     None
-}
-
-/// 纺锤线：实体 ≤ 全幅 10%，上下影各 ≥ 30%；返回 Some(true)=阳、Some(false)=阴、None=非纺锤/平收。
-fn is_spinning_top(candle: &Candle) -> Option<bool> {
-    if !good_candle(candle) {
-        return None;
-    }
-    let range = candle.high - candle.low;
-    if !(range > 0.0) {
-        return None;
-    }
-    let body = (candle.close - candle.open).abs();
-    if body <= f64::EPSILON {
-        return None;
-    }
-    let upper_shadow = candle.high - candle.open.max(candle.close);
-    let lower_shadow = candle.open.min(candle.close) - candle.low;
-    if body / range > 0.10 || upper_shadow / range < 0.30 || lower_shadow / range < 0.30 {
-        return None;
-    }
-    Some(candle.close > candle.open)
-}
-
-/// 箱体内最后一根纺锤线 + 其之前累计明显涨/跌 → 否决顺势侧（抄底阳纺锤不打空、追高阴纺锤不打多）。
-fn spin_veto_side(candles: &[Candle], box_rows: &[&Candle], p: &Btp1Params) -> SpinVeto {
-    let Some((spin, bullish)) = box_rows
-        .iter()
-        .rev()
-        .find_map(|c| is_spinning_top(c).map(|bull| (*c, bull)))
-    else {
-        return SpinVeto::None;
-    };
-    let prev_ts = spin.ts_ms - p.spin_trend_bars as i64 * BAR_MS;
-    let Some(prev) = candle_at(candles, prev_ts) else {
-        return SpinVeto::MissingHistory;
-    };
-    if !good_candle(prev) {
-        return SpinVeto::MissingHistory;
-    }
-    let pct = (spin.close / prev.close - 1.0) * 100.0;
-    if !pct.is_finite() {
-        return SpinVeto::MissingHistory;
-    }
-    if pct <= -p.spin_trend_move_pct && bullish {
-        return SpinVeto::Veto(Side::Short);
-    }
-    if pct >= p.spin_trend_move_pct && !bullish {
-        return SpinVeto::Veto(Side::Long);
-    }
-    SpinVeto::None
 }
 
 /// 持仓以来的最大浮盈（R 倍数）；只扫已收盘 K 线，入场 K 线本身不计入。
@@ -3635,20 +3528,6 @@ mod tests {
     }
 
     #[test]
-    fn monitor_spin_before_breakout_vetoes_box() {
-        let mut rows = flat_box();
-        // 监控第 1 根：纺锤线，未突破。
-        rows.push(candle(BASE + 5 * BAR_MS, 99.78, 100.0, 99.6, 99.82));
-        // 监控第 2 根：严格向上突破。
-        rows.push(candle(BASE + 6 * BAR_MS, 99.9, 100.15, 99.85, 100.1));
-        let mut s = snapshot(rows, vec![], vec![]);
-        s.timestamp_ms = BASE + 7 * BAR_MS;
-        let (out, trace) = run(&s);
-        assert!(out.is_empty());
-        assert!(trace.iter().any(|t| t.reason == "btp1_monitor_spin_veto"));
-    }
-
-    #[test]
     fn near_breakout_with_prior_edge_touch_enters() {
         let mut s = snapshot(near_long_rows(99.998), vec![], vec![]);
         s.timestamp_ms = BASE + 7 * BAR_MS;
@@ -3729,65 +3608,6 @@ mod tests {
         assert!(!trace.iter().any(|t| t.reason == "btp1_no_stop_force_exit"));
         let sl = out.iter().find(|i| i.order_type == "algo_sl").unwrap();
         assert!((sl.price - 99.85).abs() < 1e-9);
-    }
-
-    // ---------- 阀门③：箱体内纺锤线 ----------
-
-    /// 箱体 0..4m，4m 为阳纺锤；返回完整 K 线序列。
-    fn spin_box_rows(include_trend_prev: bool) -> Vec<Candle> {
-        let mut rows = Vec::new();
-        if include_trend_prev {
-            // 纺锤前 10 根：收盘 100.5 → 此前下跌 0.68%。
-            rows.push(candle(BASE - 6 * BAR_MS, 100.5, 100.6, 100.4, 100.5));
-        }
-        for i in -5..5i64 {
-            if i < 0 {
-                rows.push(candle(BASE + i * BAR_MS, 99.9, 100.0, 99.6, 99.9));
-            } else if i < 4 {
-                rows.push(candle(BASE + i * BAR_MS, 99.9, 100.0, 99.6, 99.9));
-            } else {
-                // 阳纺锤：实体 10%，上下影各 45%。
-                rows.push(candle(BASE + i * BAR_MS, 99.78, 100.0, 99.6, 99.82));
-            }
-        }
-        rows
-    }
-
-    #[test]
-    fn bullish_spindle_after_drop_vetoes_short_breakout() {
-        let mut rows = spin_box_rows(true);
-        // 监控块向下严格突破，但下破侧被纺锤否决。
-        rows.push(candle(BASE + 5 * BAR_MS, 99.8, 99.85, 99.45, 99.5));
-        let mut s = snapshot(rows, vec![], vec![]);
-        s.timestamp_ms = BASE + 6 * BAR_MS;
-        let (out, trace) = run(&s);
-        assert!(out.is_empty());
-        assert!(trace.iter().any(|t| t.reason == "btp1_spin_veto"));
-    }
-
-    #[test]
-    fn spinning_top_only_vetoes_its_side_not_the_reverse() {
-        let mut rows = spin_box_rows(true);
-        // 同一箱体向上突破仍允许做多。
-        rows.push(candle(BASE + 5 * BAR_MS, 99.9, 100.15, 99.85, 100.1));
-        let mut s = snapshot(rows, vec![], vec![]);
-        s.timestamp_ms = BASE + 6 * BAR_MS;
-        let (out, trace) = run(&s);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].side, Side::Long);
-        assert!(trace.iter().any(|t| t.reason == "btp1_spin_veto"));
-    }
-
-    #[test]
-    fn missing_spin_history_does_not_veto() {
-        let mut rows = spin_box_rows(false);
-        rows.push(candle(BASE + 5 * BAR_MS, 99.8, 99.85, 99.45, 99.5));
-        let mut s = snapshot(rows, vec![], vec![]);
-        s.timestamp_ms = BASE + 6 * BAR_MS;
-        let (out, trace) = run(&s);
-        assert!(trace.iter().any(|t| t.reason == "btp1_spin_no_history"));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].side, Side::Short);
     }
 
     #[test]

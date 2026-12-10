@@ -26,27 +26,33 @@ BOX_MS = BOX_BARS * BAR_MS
 TF15_MS = 15 * BAR_MS
 HOUR_MS = 60 * BAR_MS
 
-# BTP1 箱体类型：0 严格突破 / 1 近突破 / 2 纺锤单侧否决 / 3 无信号 / 4 末根破沿 / 5 两者并存
-KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE, KIND_LAST, KIND_BOTH = 0, 1, 2, 3, 4, 5
-# BTP2 箱体类型：6 超级上涨 / 7 加速上涨 / 8 超级下跌 / 9 加速下跌
-KIND_BTP2_SUPER_UP, KIND_BTP2_ACCEL_UP, KIND_BTP2_SUPER_DOWN, KIND_BTP2_ACCEL_DOWN = 6, 7, 8, 9
-KIND_CN = (
-    "严格突破",
-    "近突破",
-    "纺锤单侧否决",
-    "无信号",
-    "末根破沿",
-    "纺锤单侧否决 + 末根破沿",
-    "BTP2·超级上涨",
-    "BTP2·加速上涨",
-    "BTP2·超级下跌",
-    "BTP2·加速下跌",
-)
-# BTP1 冷色系（0-5）+ BTP2 暖色系（6-9），便于视觉区分
-KIND_COLORS = [
-    "#0ea5e9", "#f59e0b", "#7c3aed", "#94a3b8", "#0d9488", "#6d28d9",
-    "#ef4444", "#f97316", "#dc2626", "#ea580c",
-]
+# BTP1 箱体类型：0 严格突破 / 1 近突破 / 3 无信号 / 4 末根破沿
+# kind 2（纺锤否决）、5（两者并存）已从 Rust 删除，不再参与分类
+KIND_STRICT, KIND_NEAR, KIND_NONE, KIND_LAST = 0, 1, 3, 4
+# BTP2 入场场景：10 场景一·多延续 / 11 场景二·空衰减 / 12 场景三·空延续 / 13 场景四·多衰减
+# kind 6/8（超级上/下候选）、7/9（加速上/下）已废弃，不再渲染
+KIND_BTP2_SC1, KIND_BTP2_SC2, KIND_BTP2_SC3, KIND_BTP2_SC4 = 10, 11, 12, 13
+KIND_CN = {
+    KIND_STRICT: "严格突破",
+    KIND_NEAR: "近突破",
+    KIND_NONE: "无信号",
+    KIND_LAST: "末根破沿",
+    KIND_BTP2_SC1: "场景一·多头延续",
+    KIND_BTP2_SC2: "场景二·空头衰减→空",
+    KIND_BTP2_SC3: "场景三·空头延续",
+    KIND_BTP2_SC4: "场景四·多头衰减→多",
+}
+# 只定义当前在用的 kind 颜色（8 项）
+KIND_COLORS = {
+    KIND_STRICT: "#0ea5e9",
+    KIND_NEAR: "#f59e0b",
+    KIND_NONE: "#94a3b8",
+    KIND_LAST: "#0d9488",
+    KIND_BTP2_SC1: "#22c55e",
+    KIND_BTP2_SC2: "#e11d48",
+    KIND_BTP2_SC3: "#64748b",
+    KIND_BTP2_SC4: "#0891b2",
+}
 # 开仓委托 reason -> 报告里的入场方式
 ENTRY_MODE_CN = {
     "btp1_entry": "突破开仓",
@@ -57,15 +63,14 @@ ENTRY_MODE_CN = {
 }
 # 平仓 / 决策 reason -> 中文含义；表格统一显示“中文（code）”，便于对照日志。
 REASON_CN = {
+    # ===== BTP1 入场 =====
     "btp1_entry": "突破开仓：监控块收盘突破箱体沿",
     "btp1_pred_entry": "预测开仓：箱体沿附近提前挂单",
     "btp1_fib_entry": "回踩开仓：突破后回踩斐波那契位入场",
     "btp1_rebreak_entry": "再突破开仓：回踩后再次突破入场",
     "btp1_touch_entry": "触碰开仓：两次触沿后预挂沿价限价，最后一根触碰即成交",
     "btp1_touch_ambiguous": "两触方向不明：上下沿触碰次数都达标，跳过",
-    "btp1_touch_veto": "两触被否决：触沿方向正是纺锤单侧否决侧",
-    "btp1_monitor_spin_watch": "监控块纺锤：记录反转观察方向，不放弃整箱",
-    "btp1_reversal_confirmed": "反转确认：逆势侧收盘突破，覆盖初始否决",
+    # ===== BTP1 平仓 =====
     "btp1_tp": "止盈：到 1.5R 目标价成交",
     "btp1_sl": "初始止损：突破 K 线另一端被击穿",
     "btp1_sl_be": "保本止损：浮盈后止损上移到保本价，回撤触发",
@@ -78,8 +83,16 @@ REASON_CN = {
     "btp1_runner_stall_exit": "Runner 停滞离场：下一箱体峰值不再抬高，提前离场",
     "btp1_divergence_exit": "背离离场：价格创新高/低但 RSI 未同步，提前离场",
     "btp1_reversal_exit": "转折点提前离场：收盘回到箱体 fib 位 + 放量 + 相对前两箱体创新极值",
-    "btp1_gravity_boost": "重力节点加仓：前两根 15m 箱体被刺破，信号加权",
     "btp1_indicator_exit_place": "指标离场挂单：挂出或重挂提前离场单",
+    # ===== BTP1 重力节点 =====
+    "btp1_gravity_boost": "重力节点加仓：前两根 15m 箱体被刺破，信号加权",
+    # ===== BTP2 入场场景（四种） =====
+    "btp2_sc1_long_cont": "BTP2 场景一·多头延续：铁底 + 自下而上触 b1.fib23.6% + runbox 未破 b1.low",
+    "btp2_sc2_long_exhaust": "BTP2 场景二·空头衰减→空：超级上涨 + runbox 破 b1.low + 自上而下破 b1.fib50%",
+    "btp2_sc3_short_cont": "BTP2 场景三·空头延续：铁顶 + 自上而下触 b1.fib78.6% + runbox 未破 b1.up",
+    "btp2_sc4_short_exhaust": "BTP2 场景四·多头衰减→多：超级下跌 + runbox 破 b1.up + 自下而上破 b1.fib50%",
+    # ===== 通用 =====
+    "hard_stop_loss": "硬止损：触及全局风控止损线",
 }
 SIDE_CN = {"long": "多", "short": "空", "-": "无方向"}
 
@@ -173,41 +186,6 @@ def good_bar(bar: dict) -> bool:
     return o > 0 and h > 0 and low > 0 and c > 0 and h >= low
 
 
-def spinning_top(bar: dict, body_pct: float = 0.00075) -> bool:
-    """与 Rust is_spinning_top 同口径：实体/收盘价 ≤ body_pct，且上下影都大于实体。"""
-    if not good_bar(bar):
-        return False
-    h = float(bar["high"])
-    low = float(bar["low"])
-    o = float(bar["open"])
-    c = float(bar["close"])
-    body = abs(c - o)
-    if not body_pct > 0:
-        return False
-    upper_shadow = h - max(o, c)
-    lower_shadow = min(o, c) - low
-    return body / c <= body_pct and upper_shadow > body and lower_shadow > body
-
-
-def box_spin_veto(block: list[dict], prev_block: list[dict], p: dict) -> bool:
-    """修订后的箱体规则：本箱收盘相对上一完整箱涨跌 ≥ 阈值，且本箱含纺锤 → 单侧否决。
-
-    旧口径“整箱永远否决空”已废弃；这里只标记真正会触发单侧否决的箱体。
-    """
-    if len(prev_block) != 5 or not all(good_bar(b) for b in block + prev_block):
-        return False
-    prev_close = float(prev_block[-1]["close"])
-    close = float(block[-1]["close"])
-    if prev_close <= 0 or close <= 0:
-        return False
-    pct = (close / prev_close - 1.0) * 100.0
-    min_pct = float(p.get("box_trend_min_pct") or 0.0)
-    if abs(pct) < min_pct:
-        return False
-    body_pct = float(p.get("spin_body_pct") or 0.00038)
-    return any(spinning_top(b, body_pct) for b in block)
-
-
 def last_bar_breaks_prev_edge(block: list[dict], prev_block: list[dict]) -> bool:
     """箱体内最后一根 K 线收盘突破上一箱沿（“突破”用收盘；“触碰”另算）。"""
     if len(prev_block) != 5 or not all(good_bar(b) for b in block + prev_block):
@@ -219,12 +197,11 @@ def last_bar_breaks_prev_edge(block: list[dict], prev_block: list[dict]) -> bool
 
 
 def classify_box(block: list[dict], prev_block: list[dict], monitor: list[dict], p: dict) -> int:
-    """箱体类型：先看修订后的纺锤单侧否决 / 末根破沿，再看严格突破 / 近突破。"""
-    spin_veto = box_spin_veto(block, prev_block, p)
+    """箱体类型：末根破沿 → 严格突破 → 近突破 → 无信号（先到先得）。
+
+    注意：纺锤否决 / 两者并存 已从 Rust btp1.rs 删除，此函数不再判定。
+    """
     last_break = last_bar_breaks_prev_edge(block, prev_block)
-    # 纺锤单侧否决是第一优先级；与末根破沿并存时用合并标签。
-    if spin_veto:
-        return KIND_BOTH if last_break else KIND_SPIN
     if last_break:
         return KIND_LAST
 
@@ -340,19 +317,45 @@ def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list
 FIB_236, FIB_382, FIB_500, FIB_618, FIB_786 = 0.236, 0.382, 0.500, 0.618, 0.786
 
 
-def build_btp2_boxes(bars: list[dict], atr_n: int = 20, min_atr_ratio: float = 1.0) -> list[list]:
-    """BTP2 趋势判定（重构版）：收集已知 5m 箱体序列 → 按固定 fib 公式判定超级上涨/下跌。
+# ====================================================================
+# BTP2 四种入场场景判定（严格复刻 Rust btp2.rs detect_entry 口径）
+# 关键约束：runbox.low/high **只用 k0/k1 两根**（k2 尚未开盘），不泄露 future data
+# ====================================================================
 
-    is_super_up(b0, b1): b1.low > b0.up - (b0.up - b0.low) * 0.786
-        → b1 整体抬升到 b0 高位区域
-    is_super_down(b0, b1): b0.low + 0.236*range ≤ b1.up < b0.low + 0.382*range
-        → b1.up 精准落在 b0 的 fib23.6%~38.2% 低位区间
 
+def _is_super_up(b0: dict, b1: dict) -> bool:
+    """b1.low > b0.up - (b0.up - b0.low) * 0.786 → b1 整体抬升到 b0 高位区域"""
+    r = b0["up"] - b0["low"]
+    return b1["low"] > b0["up"] - r * FIB_786
+
+
+def _is_super_down(b0: dict, b1: dict) -> bool:
+    """b0.low + 0.236*range ≤ b1.up < b0.low + 0.382*range → b1.up 落在 b0 低位区间"""
+    r = b0["up"] - b0["low"]
+    return b1["up"] >= b0["low"] + r * FIB_236 and b1["up"] < b0["low"] + r * FIB_382
+
+
+def _is_iron_floor(k0: dict, k1: dict, tol_bps: float = 5.0) -> bool:
+    avg = (float(k0["low"]) + float(k1["low"])) / 2.0
+    return avg > 0 and abs(float(k0["low"]) - float(k1["low"])) / avg * 10000.0 <= tol_bps
+
+
+def _is_iron_ceiling(k0: dict, k1: dict, tol_bps: float = 5.0) -> bool:
+    avg = (float(k0["high"]) + float(k1["high"])) / 2.0
+    return avg > 0 and abs(float(k0["high"]) - float(k1["high"])) / avg * 10000.0 <= tol_bps
+
+
+def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
+    """BTP2 四种入场场景判定（仅最终触发的场景，不画候选层）。
+
+    判定时机 = runbox.ts + 2*BAR_MS（k0、k1 都收完，k2 尚未开盘）。
+    runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**，对齐 Rust 实盘）。
+
+    kind: 10=场景一多延续, 11=场景二空衰减→空, 12=场景三空延续, 13=场景四多衰减→多
     返回格式：[ts, mon_end, up, low, kind, ext, hot, label, color]
-    kind: 6=超级上涨, 8=超级下跌（去掉旧的加速 7/9）
-    延续场景（铁底/铁顶）不在 renderer 里渲染——由 Rust 运行时入场 reason 标记。
+    其中 up=low=入箱体上沿/下沿（即 b1.up/b1.low），ext=mon_end（箱体自身结束时刻）
     """
-    if len(bars) < BOX_BARS * 2 + atr_n:
+    if len(bars) < BOX_BARS * 3:
         return []
 
     # ---- 1. 收集已知 5m 箱体 ----
@@ -370,42 +373,87 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 20, min_atr_ratio: float = 1
         low = min(float(b["low"]) for b in block)
         known.append({"ts": ts, "up": up, "low": low})
 
-    if len(known) < 2:
+    if len(known) < 3:
         return []
 
-    # ---- 2. ATR ----
-    tail = bars[-atr_n:] if len(bars) >= atr_n else bars
-    atr = sum(float(b["high"]) - float(b["low"]) for b in tail) / max(1, len(tail))
+    # ---- 2. K 线索引 ----
+    bar_by_ts = {int(b["ts_ms"]): b for b in bars}
 
-    # ---- 3. 两两相邻判定（b0 → b1） ----
+    # ---- 3. 遍历每个 runbox（known[i+1] 的下一个 5m 桶）----
     btp2_boxes: list[list] = []
-    for i in range(1, len(known)):
-        b0, b1 = known[i - 1], known[i]
+    for i in range(len(known) - 2):
+        b0 = known[i]
+        b1 = known[i + 1]
+        runbox_ts = b1["ts"] + BOX_MS  # runbox 起点 = b1 结束
 
-        # ATR 合格
-        h1 = b1["up"] - b1["low"]
-        if h1 < min_atr_ratio * atr:
+        # k0, k1 = runbox 的前两根 1m K 线
+        k0 = bar_by_ts.get(runbox_ts)
+        k1 = bar_by_ts.get(runbox_ts + BAR_MS)
+        if k0 is None or k1 is None or not good_bar(k0) or not good_bar(k1):
             continue
 
-        r0 = b0["up"] - b0["low"]
+        # runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**）
+        rb_low = min(float(k0["low"]), float(k1["low"]))
+        rb_up = max(float(k0["high"]), float(k1["high"]))
 
-        ts = b1["ts"]
-        mon_end = ts + BOX_MS
-        hot = 0  # BTP2 候选箱体不直接关联开仓
-        ext = mon_end  # 不再延长（ext = mon_end，box 自身结束时刻）
+        # b1 的 fib 位
+        b1_range = b1["up"] - b1["low"]
+        fib236 = b1["low"] + b1_range * FIB_236
+        fib382 = b1["low"] + b1_range * FIB_382
+        fib500 = b1["low"] + b1_range * FIB_500
+        fib618 = b1["low"] + b1_range * FIB_618
+        fib786 = b1["low"] + b1_range * FIB_786
 
-        # 超级上涨：b1.low > b0.up - 0.786 * range
-        if b1["low"] > b0["up"] - r0 * FIB_786:
-            btp2_boxes.append([ts, mon_end, b1["up"], b1["low"], KIND_BTP2_SUPER_UP, ext, hot,
-                               "BTP2·超级上涨", KIND_COLORS[KIND_BTP2_SUPER_UP]])
+        tol_frac = tol_bps / 10000.0
+
+        # ===== 反转场景优先判定 =====
+
+        # 场景二：多头衰减 → 空
+        if _is_super_up(b0, b1) and rb_low < b1["low"] and (
+            float(k0["open"]) < fib500 or rb_low < fib500
+        ):
+            btp2_boxes.append([
+                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
+                KIND_BTP2_SC2, runbox_ts + BOX_MS, 0,
+                "BTP2·场景二·空头衰减→空", KIND_COLORS[KIND_BTP2_SC2],
+            ])
             continue
 
-        # 超级下跌：b1.up 精准落在 b0 的 fib23.6%~fib38.2% 区间
-        b1_up_lo = b0["low"] + r0 * FIB_236
-        b1_up_hi = b0["low"] + r0 * FIB_382
-        if b1["up"] >= b1_up_lo and b1["up"] < b1_up_hi:
-            btp2_boxes.append([ts, mon_end, b1["up"], b1["low"], KIND_BTP2_SUPER_DOWN, ext, hot,
-                               "BTP2·超级下跌", KIND_COLORS[KIND_BTP2_SUPER_DOWN]])
+        # 场景四：空头衰减 → 多
+        if _is_super_down(b0, b1) and rb_up > b1["up"] and (
+            float(k0["open"]) > fib500 or rb_up > fib500
+        ):
+            btp2_boxes.append([
+                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
+                KIND_BTP2_SC4, runbox_ts + BOX_MS, 0,
+                "BTP2·场景四·多头衰减→多", KIND_COLORS[KIND_BTP2_SC4],
+            ])
+            continue
+
+        # ===== 延续场景 =====
+
+        # 场景一：多头延续
+        if _is_iron_floor(k0, k1, tol_bps) and (
+            float(k0["high"]) >= fib236 - tol_frac * fib236
+            or float(k1["high"]) >= fib236 - tol_frac * fib236
+        ) and rb_low >= b1["low"]:
+            btp2_boxes.append([
+                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
+                KIND_BTP2_SC1, runbox_ts + BOX_MS, 0,
+                "BTP2·场景一·多头延续", KIND_COLORS[KIND_BTP2_SC1],
+            ])
+            continue
+
+        # 场景三：空头延续
+        if _is_iron_ceiling(k0, k1, tol_bps) and (
+            float(k0["low"]) <= fib786 + tol_frac * fib786
+            or float(k1["low"]) <= fib786 + tol_frac * fib786
+        ) and rb_up <= b1["up"]:
+            btp2_boxes.append([
+                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
+                KIND_BTP2_SC3, runbox_ts + BOX_MS, 0,
+                "BTP2·场景三·空头延续", KIND_COLORS[KIND_BTP2_SC3],
+            ])
             continue
 
     return btp2_boxes
@@ -765,14 +813,14 @@ td:first-child{text-align:left}
 <section class='panel'><div class='head'><h2>权益曲线</h2><span class='stat-line'>逐根 1m 结算（含未实现盈亏）· 虚线=起始权益</span></div>__EQUITY__</section>
 <div class='legend'>
   <b>5m 箱体</b>
-  <span><i class='sq' style='border-color:#0ea5e9;background:rgba(14,165,233,.08)'></i>严格突破</span>
-  <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破</span>
-  <span><i class='sq' style='border-color:#7c3aed;background:rgba(124,58,237,.08)'></i>纺锤单侧否决（箱体相对上一箱趋势 + 纺锤）</span>
-  <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿</span>
-  <span><i class='sq' style='border-color:#6d28d9;background:rgba(109,40,217,.08)'></i>两者并存（纺锤否决优先）</span>
-  <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号</span>
-  <span><i class='sq' style='border-color:#ef4444;background:rgba(239,68,68,.08)'></i>BTP2·超级上涨（b1 整体抬升到 b0 高位）</span>
-  <span><i class='sq' style='border-color:#dc2626;background:rgba(220,38,38,.08)'></i>BTP2·超级下跌（b1.up 精准落在 b0 低位区间）</span>
+  <span><i class='sq' style='border-color:#0ea5e9;background:rgba(14,165,233,.08)'></i>严格突破（BTP1）</span>
+  <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破（BTP1）</span>
+  <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿（BTP1）</span>
+  <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号（底层永远显示）</span>
+  <span><i class='sq' style='border-color:#22c55e;background:rgba(34,197,94,.10)'></i>BTP2·场景一·多延续（铁底+触fib23.6%）</span>
+  <span><i class='sq' style='border-color:#e11d48;background:rgba(225,29,72,.10)'></i>BTP2·场景二·空衰减→空（超级上涨+破底）</span>
+  <span><i class='sq' style='border-color:#64748b;background:rgba(100,116,139,.10)'></i>BTP2·场景三·空延续（铁顶+触fib78.6%）</span>
+  <span><i class='sq' style='border-color:#0891b2;background:rgba(8,145,178,.10)'></i>BTP2·场景四·多衰减→多（超级下跌+破顶）</span>
   <b>重力节点</b>
   <span><i class='sq' style='border-color:#db2777;background:rgba(219,39,119,.06)'></i>前两根已收盘 15m 合并大箱体</span>
   <b>标记</b>
@@ -791,13 +839,15 @@ __PANELS__
 <section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
 <section class='panel'><div class='head'><h2>规则触发汇总</h2></div>__SUMMARY_TABLE__</section>
 <section class='panel'><div class='head'><h2>小时胜率分布</h2><span class='stat-line'>按平仓成交时刻的本地小时分桶，净盈亏 = 毛盈亏 − 平仓手续费</span></div>__HOUR_TABLE__</section>
-<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/纺锤线按 Rust btp1 同口径分类，开仓箱体加粗。箱体内横线=该箱体触发的决策：蓝=严格突破、橙=近突破、紫=纺锤否决、灰=无信号；若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式（突破/预测/回踩）。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
+<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/末根破沿按 Rust btp1 同口径分类，开仓箱体加粗。BTP2 四种入场场景（多延续/空衰减/空延续/多衰减）按 Rust btp2.detect_entry 同口径判定（runbox 只用 k0/k1，不泄露 future data）。5m 底层箱体永远显示，不受策略开关影响。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
 <script>
 const DATA=__DATA__;
 const STATE={};
 const TF={'1m':60000,'5m':300000,'15m':900000};
-const KIND_COLORS=['#0ea5e9','#f59e0b','#7c3aed','#94a3b8','#0d9488','#6d28d9','#ef4444','#f97316','#dc2626','#ea580c'];
-const KIND_CN=['严格突破','近突破','纺锤单侧否决','无信号','末根破沿','两者并存','BTP2·超级上','BTP2·加速上','BTP2·超级下','BTP2·加速下'];
+const KIND_COLORS=['#0ea5e9','#f59e0b','','#94a3b8','#0d9488','','','','','',
+  '#22c55e','#e11d48','#64748b','#0891b2'];
+const KIND_CN=['严格突破','近突破','','无信号','末根破沿','','','','','',
+  '场景一·多延续','场景二·空衰减','场景三·空延续','场景四·多衰减'];
 const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
   btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
@@ -902,8 +952,10 @@ function render(sym){
   const FIB_COLORS=['#94a3b8','#64748b','#475569','#334155','#94a3b8'];
   for(const bx of d.boxes){
     const [bs,be,up,low,kind,ext,hot,lab,dcol]=bx;
-    if(!(kind>=0&&kind<=5?s.btp1&&s.show[kind]:
-         kind>=6&&kind<=9?s.btp2:false))continue;
+    // 过滤：kind=3 底层永远画；kind 0/1/4 绑 s.btp1；kind 10-13 绑 s.btp2
+    if(!(kind===3?true:
+         (kind===0||kind===1||kind===4)?s.btp1&&s.show[kind]:
+         kind>=10&&kind<=13?s.btp2&&s.show[kind]:false))continue;
     if(be<ws0||bs>=we0)continue;
     const col=KIND_COLORS[kind],x1=tx(bs),x2=tx(be),x3=tx(ext);
     const label=lab||KIND_CN[kind],dc=dcol||col;
@@ -919,7 +971,7 @@ function render(sym){
       parts.push('<text x="'+xAmp+'" y="'+yAmp+'" font-size="8.5" font-weight="600" fill="'+col+'" opacity="'+Math.max(0.55,op)+'" stroke="#fff" stroke-width="2" paint-order="stroke">'+ampTxt+'</text>');
     }
     // 斐波那契回撤线（只画 box 内部 x1→x2，不延伸到 ext）
-    if((s.btp1||s.btp2)&&s.fib){
+    if(s.fib){
       const xF1=Math.max(L,x1),xF2=Math.min(L+PW,x2);
       if(xF2>xF1){
         for(let fi=0;fi<FIB_RATIOS.length;fi++){
@@ -1052,10 +1104,10 @@ function init(sym){
   const d=DATA[sym],first=d.first||d.start;
   STATE[sym]={tf:'15m',winMs:21600000,center:first+3600000,
     btp1:true,btp2:true,grav:true,fib:true,
-    // show 数组索引 0..9 对应箱体 kind：
-    //   [0严格突破, 1近突破, 2纺锤否决, 3无信号, 4末根破沿, 5两者并存,
-    //    6超级上涨, 7加速上涨(废弃), 8超级下跌, 9加速下跌(废弃)]
-    show:[true,true,true,false,true,true, true,false,true,false]};
+    // show 数组索引 0..13 对应箱体 kind：
+    //   [0严格突破, 1近突破, 3无信号, 4末根破沿, 10-13 BTP2 四种场景]
+    //   2/5/6/7/8/9 已废弃，对应位置置空
+    show:[true,true,false,false,true,false,false,false,false,false,true,true,true,true]};
   const svg=document.getElementById('svg-'+sym),tip=document.getElementById('tip-'+sym);
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
     const px=(e.clientX-r.left)/r.width*W;if(px<L||px>L+PW)return;
@@ -1173,21 +1225,21 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='range' id='lab-{sym}'></span>
   </div>
   <div class='controls'>
-    <span class='lbl'>箱体 <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label></span>
+    <span class='lbl'>箱体边框 <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label></span>
     <button class='chip on' data-kind='0' data-parent='btp1'><i style='background:#0ea5e9'></i>严格突破</button>
     <button class='chip on' data-kind='1' data-parent='btp1'><i style='background:#f59e0b'></i>近突破</button>
-    <button class='chip on' data-kind='2' data-parent='btp1'><i style='background:#7c3aed'></i>纺锤单侧否决</button>
-    <button class='chip' data-kind='3' data-parent='btp1'><i style='background:#94a3b8'></i>无信号</button>
     <button class='chip on' data-kind='4' data-parent='btp1'><i style='background:#0d9488'></i>末根破沿</button>
-    <button class='chip on' data-kind='5' data-parent='btp1'><i style='background:#6d28d9'></i>两者并存</button>
     <span class='sep'></span>
-    <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label>
-    <button class='chip on' data-kind='6' data-parent='btp2'><i style='background:#ef4444'></i>超级上涨</button>
-    <button class='chip on' data-kind='8' data-parent='btp2'><i style='background:#dc2626'></i>超级下跌</button>
+    <span class='lbl'>BTP2 入场场景 <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label></span>
+    <button class='chip on' data-kind='10' data-parent='btp2'><i style='background:#22c55e'></i>一·多延续</button>
+    <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·空衰减</button>
+    <button class='chip on' data-kind='12' data-parent='btp2'><i style='background:#64748b'></i>三·空延续</button>
+    <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·多衰减</button>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='grav' checked><b>重力节点</b></label>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='fib' checked><b>斐波那契</b></label>
+    <span class='hint'>5m 底层箱体永远显示，不受策略开关影响</span>
   </div>
   <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ</div>
   <svg id='svg-{sym}' class='chart' viewBox='0 0 1180 510' preserveAspectRatio='xMidYMid meet'></svg>
