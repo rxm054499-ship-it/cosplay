@@ -847,6 +847,7 @@ fn run_with_decider(
                     )
                 })
                 .collect(),
+            source_stats: Default::default(), // 回测里暂空，后续累计成交后填充
         };
 
         if ts % 900_000 == 0 {

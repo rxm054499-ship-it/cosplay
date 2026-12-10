@@ -56,6 +56,35 @@ pub struct Position {
     pub leverage: f64,
 }
 
+/// 策略信号（解耦层）。
+///
+/// 策略（BTP1 / BTP2 / 重力节点 / 阻力带）只输出 Signal，不含仓位/杠杆。
+/// OrderIntent 由 SignalAggregator（合并冲突）+ PositionSizer（算仓位）生成。
+///
+/// 设计原则：
+/// - 单币种、单方向、一个 Signal = "在这个位置建议做一笔"
+/// - 置信度 0.0~1.0，Aggregator 按来源优先级 + 置信度决定保留/丢弃
+/// - SL/TP 可以是 None（交给上层统一管理）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Signal {
+    pub symbol: String,
+    pub side: Side,
+    /// 建议入场价（限价单参考；None = 市价）
+    pub entry_price: Option<f64>,
+    pub stop_loss: Option<f64>,
+    pub take_profit: Option<f64>,
+    /// 0.0~1.0，越高越确定。Aggregator 用于冲突解决。
+    pub confidence: f64,
+    /// 信号来源：btp1 / btp2 / gravity / resistance / ...
+    pub source: String,
+    /// 人类可读的触发原因（用于 trace 与日志）。
+    pub reason: String,
+    /// 该信号的毫秒时间戳（用于冷却与合并窗口）。
+    pub ts_ms: i64,
+    /// 叠加权重（重力加仓等二次信号：1.0 = 首笔；1.5 = 加 50%；2.0 = 加倍）。
+    pub stack_weight: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenOrder {
     pub symbol: String,
@@ -193,6 +222,11 @@ pub struct StateSnapshot {
     /// BTP1 运行态（Python 持久化）：只保存上次平仓时刻，用于平仓后对齐到下一个 5 分钟整点。
     #[serde(default)]
     pub btp1_state: HashMap<String, Btp1RuntimeState>,
+    /// 各 source 历史统计（Python 累计后塞进来；Rust 只读用于 KellySizer）。
+    /// key = "btp1" / "btp2" / "btp1+btp2" 等联合标识
+    /// value = (win_rate, payoff_ratio, sample_count)
+    #[serde(default)]
+    pub source_stats: HashMap<String, (f64, f64, i64)>,
 }
 
 /// BTP1 运行态：仅保存“上次平仓时刻”，决策其余部分全部由 K 线 + 交易所状态推导。
@@ -427,48 +461,14 @@ pub struct Btp2Params {
     pub min_atr_ratio: f64,
     /// ATR 周期（1m K 线根数）。
     pub atr_n: usize,
-    /// 超级趋势阈值：breakout ≥ overlap × super_overlap_ratio（默认 7/3 ≈ 2.33）。
-    pub super_overlap_ratio: f64,
-    /// 对角突变阈值（%）：超级趋势的第一根 K 线实体振幅 ≥ 此值。
-    pub super_min_body_pct: f64,
-    /// 加速突破阈值（%）：单边突破 up₁×(1+accel_break_pct) 或 low₁×(1-accel_break_pct)。
-    pub accel_break_pct: f64,
-    /// 超级趋势 Fib 路径开关（可单独关闭，保留加速路径）。
-    pub super_enabled: bool,
-    /// 同方向超级趋势最大连续次数（第 2 次起关闭 Fib 路径）。
-    pub super_max_streak: usize,
 
     // ---- 入场形态 ----
-    /// 企稳位置容错（bps）：|close − fib(r)| / fib(r) ≤ 此值。
-    pub entry_tolerance_bps: f64,
-    /// 运行中箱体里连续回调/反弹的最少 bar 数。
-    pub entry_confirm_bars: usize,
-    /// 入场限价相对企稳价的让步（bps）。
+    /// 统一容差（bps）：铁底/铁顶极值判定 + 触及 fib 判定。
+    pub tolerance_bps: f64,
+    /// 入场限价相对目标价的让步（bps）。
     pub entry_offset_bps: f64,
-    /// 主入场限价单 TTL（毫秒，默认 3 分钟）。
-    pub entry_ttl_ms: i64,
-    /// 单笔保证金占可用权益比例。
-    pub margin_frac: f64,
-    /// 固定单笔保证金（USDT）；>0 时优先于 margin_frac。
-    pub fixed_margin_usdt: f64,
-    /// 自适应杠杆下限 / 上限。
-    pub leverage_min: f64,
-    pub leverage_max: f64,
-
-    // ---- 止损止盈 ----
-    /// 主止损 fib 位置（默认 0.5 = 50%）。
-    pub stop_fib: f64,
-    /// 止盈 R 倍数（默认 3.0）。
+    /// 反转场景止盈 R 倍数（延续场景用固定 fib 位，不受此参数影响）。
     pub tp_r_multiple: f64,
-
-    // ---- 对冲保护 ----
-    pub hedge_enabled: bool,
-    /// 做多对冲保护触发价（fib 位置，默认 0.382）。
-    pub hedge_fib_long: f64,
-    /// 做空对冲保护触发价（fib 位置，默认 0.618 = 1 − hedge_fib_long）。
-    pub hedge_fib_short: f64,
-    /// 对冲保护最多触发次数（强制锁仓，防单边；0 = 无限制）。
-    pub hedge_max_triggers: usize,
 
     // ---- 回测 ----
     /// 预拉已知箱体数（≥ 2 才能判定趋势）。

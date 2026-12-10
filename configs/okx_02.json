@@ -110,6 +110,15 @@
         "gravity_boost_min_ratio": 1.2,
         "reversal_exit_enabled": true,
         "max_stack_entries": 3
+      },
+      "btp2": {
+        "enabled": true,
+        "min_atr_ratio": 1.0,
+        "atr_n": 30,
+        "tolerance_bps": 5.0,
+        "entry_offset_bps": 1.0,
+        "tp_r_multiple": 2.0,
+        "warmup_boxes": 4
       }
     }
   },

@@ -10,6 +10,8 @@ pub mod entry;
 pub mod features;
 pub mod ladder;
 pub mod management;
+pub mod position_sizer;
+pub mod signal_aggregator;
 pub mod micro;
 pub mod orchestrator;
 pub mod range_watch;

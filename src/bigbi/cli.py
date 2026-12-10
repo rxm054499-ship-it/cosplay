@@ -188,10 +188,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         f"| range={start_text}..{end_text}",
     )
     try:
-        if args.report:
-            out, context = runner.run(cfg, symbols, start_ms, end_ms, log, with_context=True)
-        else:
-            out = runner.run(cfg, symbols, start_ms, end_ms, log)
+        out = runner.run(cfg, symbols, start_ms, end_ms, log)
     except runner.BacktestError as e:
         log.error("backtest", f"FAIL: {e}")
         log.close()
@@ -214,7 +211,8 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
 
         path = Path(args.report)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(report.render_html(out, context), encoding="utf-8")
+        html = report.render_html(out, config_path=args.config)
+        path.write_text(html, encoding="utf-8")
         print(f"可视化报告已写入: {args.report}")
     log.close()
     return 0

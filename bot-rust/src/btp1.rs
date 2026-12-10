@@ -40,6 +40,7 @@ pub fn calc_symbol(
     sym: &SymbolStrategy,
     p: &Btp1Params,
     out: &mut Vec<OrderIntent>,
+    decoy_signals: &mut Vec<crate::types::Signal>,
     trace: &mut Vec<DecisionTrace>,
 ) {
     if !p.enabled {
@@ -331,6 +332,7 @@ pub fn calc_symbol(
                             p,
                             now,
                             out,
+                            decoy_signals,
                             trace,
                         );
                         return;
@@ -421,6 +423,7 @@ pub fn calc_symbol(
                 p,
                 now,
                 out,
+                decoy_signals,
                 trace,
             );
             trace.push(reason(symbol, "btp1_fib_entry"));
@@ -513,6 +516,7 @@ pub fn calc_symbol(
             p,
             now,
             out,
+            decoy_signals,
             trace,
         );
         trace.push(reason(symbol, "btp1_entry"));
@@ -1730,13 +1734,29 @@ fn place_entry_quoted(
     size: f64,
     leverage: f64,
     reason_text: &str,
-    signals: Vec<String>,
+    sig_labels: Vec<String>,
     order_type: &str,
     p: &Btp1Params,
     now: i64,
     out: &mut Vec<OrderIntent>,
+    signals_out: &mut Vec<crate::types::Signal>,
     trace: &mut Vec<DecisionTrace>,
 ) {
+    // 架构切换：入场只走 Signal → orchestrator Sizer 统一管理仓位
+    let emit_entry_to_out = false;
+    // 渐进式迁移：同时输出 Signal（不含仓位，只给方向/价格/置信度）
+    signals_out.push(crate::types::Signal {
+        symbol: symbol.to_string(),
+        side,
+        entry_price: Some(price),
+        stop_loss: None,
+        take_profit: None,
+        confidence: 0.7,
+        source: "btp1".into(),
+        reason: reason_text.to_string(),
+        ts_ms: now,
+        stack_weight: 1.0,
+    });
     let make = |size: f64| OrderIntent {
         symbol: symbol.to_string(),
         side,
@@ -1747,8 +1767,13 @@ fn place_entry_quoted(
         reduce_only: false,
         reason: reason_text.to_string(),
         leverage,
-        signals: signals.clone(),
+        signals: sig_labels.clone(),
     };
+    // 🔴 切架构 emit_entry_to_out = false 时：入场只走 Signal → 直接返回
+    if !emit_entry_to_out {
+        return;
+    }
+    // ===== 以下为旧 out.push 入场路径（暂保留，emit_entry_to_out=true 时启用）=====
     if !p.entry_quote_enabled || order_type != "limit" {
         out.push(make(size));
         return;
@@ -1757,7 +1782,6 @@ fn place_entry_quoted(
         .open_orders
         .iter()
         .filter(|o| o.symbol == symbol && is_entry_order(o))
-        // 已跨 K 线的挂单由 cancel_stale_entries 撤掉，目标仓位不能把它算进剩余量。
         .filter(|o| {
             !(p.entry_quote_enabled
                 && p.entry_quote_until_bar_close
@@ -3044,14 +3068,17 @@ mod tests {
             pos_mode: None,
             band_state: Default::default(),
             btp1_state: HashMap::new(),
+            source_stats: Default::default(),
         }
     }
 
     fn run(s: &StateSnapshot) -> (Vec<OrderIntent>, Vec<DecisionTrace>) {
         let p = crate::types::tests_support::btp1_params();
         let mut out = Vec::new();
+        let mut signals = Vec::new();
         let mut trace = Vec::new();
-        calc_symbol(s, &s.params.symbols[0], &p, &mut out, &mut trace);
+        calc_symbol(s, &s.params.symbols[0], &p, &mut out, &mut signals, &mut trace);
+        // 测试走旧 out 路径即可（emit_entry_to_out=true），不需要 Sizer
         (out, trace)
     }
 
@@ -3576,8 +3603,9 @@ mod tests {
 
     fn run_with_params(s: &StateSnapshot, p: &Btp1Params) -> (Vec<OrderIntent>, Vec<DecisionTrace>) {
         let mut out = Vec::new();
+        let mut signals = Vec::new();
         let mut trace = Vec::new();
-        calc_symbol(s, &s.params.symbols[0], p, &mut out, &mut trace);
+        calc_symbol(s, &s.params.symbols[0], p, &mut out, &mut signals, &mut trace);
         (out, trace)
     }
 

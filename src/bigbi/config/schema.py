@@ -407,15 +407,41 @@ class Btp1Config(BaseModel):
         return self
 
 
+class Btp2Config(BaseModel):
+    """BTP2 斐波那契箱体趋势入场参数（重构版）；可选。
+
+    三箱体模型 b0·b1·runbox，四种场景判定引擎。
+    字段与 Rust `Btp2Params` 严格一一对应，fib 档位（23.6/38.2/50/61.8/78.6）硬编码。
+    """
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+
+    # ---- 箱体过滤 ----
+    min_atr_ratio: float = Field(default=1.0, ge=1.0)
+    atr_n: int = Field(default=30, gt=0)
+
+    # ---- 入场形态 ----
+    tolerance_bps: float = Field(default=5.0, ge=0.0)
+    entry_offset_bps: float = Field(default=1.0, ge=0.0)
+    tp_r_multiple: float = Field(default=2.0, gt=0.0)
+
+    # ---- 回测 ----
+    warmup_boxes: int = Field(default=4, ge=2)
+
+
 class CoinGroup(BaseModel):
     description: str = ""
     symbols: list[str] = Field(min_length=1)
     leverage: float = Field(default=1, ge=1)
     resistance_band: ResistanceBandConfig | None = None
     btp1: Btp1Config | None = None
+    btp2: Btp2Config | None = None
 
     @model_validator(mode="after")
     def _one_strategy_per_group(self) -> "CoinGroup":
+        # resistance_band 与 btp1 互斥（BTP2 独立并行，可同时启用）
         if self.resistance_band is not None and self.btp1 is not None:
             raise ValueError("同一分组不能同时配置 resistance_band 与 btp1")
         return self
@@ -475,7 +501,8 @@ class Config(BaseModel):
     def strategy_set(self, symbols: list[str]) -> dict:
         """构建 Rust `StateSnapshot.params`（StrategySet）。
 
-        透传 symbol / group / leverage 与分组上的策略参数（阻力带或 BTP1）。
+        透传 symbol / group / leverage 与分组上的策略参数（阻力带 / BTP1 / BTP2）。
+        BTP1 和 BTP2 可在同一分组同时启用（独立并行，不互斥）。
         """
         out: list[dict] = []
         for symbol in symbols:
@@ -494,6 +521,9 @@ class Config(BaseModel):
                     ),
                     "btp1": (
                         group.btp1.model_dump() if group.btp1 is not None else None
+                    ),
+                    "btp2": (
+                        group.btp2.model_dump() if group.btp2 is not None else None
                     ),
                 }
             )

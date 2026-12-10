@@ -1,80 +1,79 @@
-//! BTP2：斐波那契箱体趋势入场。
+//! BTP2：斐波那契箱体趋势入场（完整重构版）。
 //!
-//! 与 BTP1 并行，独立决策：
-//! - 已知箱体叠合形态 → 判定趋势（超级/加速/震荡）
-//! - 运行中箱体内部寻找企稳 K 线形态 → 预埋 3 笔挂单（主入场 + 主止损 + 对冲保护）
-//! - 入场时机比 BTP1 早（运行中箱体内部，不用等监控块）
+//! 三箱体模型：b0（更早已知箱）· b1（最近已知箱）· runbox（运行中箱）
+//! 在 runbox 的 K0、K1 收完、K2 即将开盘时做决策。
 //!
-//! 纯决策模块，不产生 I/O。
+//! 四种场景（优先判定反转 → 延续）：
+//!   1. 多头延续 · iron_floor + 触 fib23.6%           → 多 fib50% / TP fib78.6% / SL 1:2R
+//!   2. 多头衰减反转 · is_super_up + 破底 + 破 fib50%  → 空 fib38.2% / SL(50%+61.8%)/2 / TP 1:2R + 硬保护 fib61.8%
+//!   3. 空头延续 · iron_ceiling + 触 fib78.6%         → 空 fib50% / TP fib23.6% / SL 1:2R
+//!   4. 空头衰减反转 · is_super_down + 破顶 + 破 fib50% → 多 fib61.8% / SL(38.2%+50%)/2 / TP 1:2R + 硬保护 fib38.2%
+//!
+//! 纯决策模块，不产生 I/O。输出 Signal（含 hard_protect 可选硬保护位）。
 
 use crate::types::{
-    Btp2Params, Candle, DecisionTrace, InstrumentSpec, OrderIntent, Side, StateSnapshot,
-    SymbolStrategy,
+    Btp2Params, Candle, DecisionTrace, Side, StateSnapshot, SymbolStrategy,
 };
 
 const BAR_MS: i64 = 60_000;
 const BOX_BARS: usize = 5;
-const REASON_ENTRY_FIB2: &str = "btp2_entry_fib";
-const REASON_SL_FIB2: &str = "btp2_sl";
-const REASON_TP_FIB2: &str = "btp2_tp";
-const REASON_HEDGE_FIB2: &str = "btp2_hedge";
-const REASON_WAIT_FIB2: &str = "btp2_fib_wait";
+const REASON_ENTRY: &str = "btp2";
+const REASON_WAIT: &str = "btp2_wait";
+const REASON_BAD_PARAMS: &str = "btp2_bad_params";
+const REASON_NO_DATA: &str = "btp2_no_data";
+const REASON_WARMUP: &str = "btp2_warmup";
+const REASON_NO_BOXES: &str = "btp2_no_boxes";
+const REASON_BOX_ATR: &str = "btp2_box_atr_fail";
+const REASON_NO_RUNBOX: &str = "btp2_no_runbox";
+const REASON_RUNBOX_SHORT: &str = "btp2_runbox_short";
+const REASON_A: &str = "btp2_sc1_long_cont";
+const REASON_B: &str = "btp2_sc2_long_exhaust";
+const REASON_C: &str = "btp2_sc3_short_cont";
+const REASON_D: &str = "btp2_sc4_short_exhaust";
+
+/// 硬编码的 fib 比率（不做参数）。
+const FIB_236: f64 = 0.236;
+const FIB_382: f64 = 0.382;
+const FIB_500: f64 = 0.500;
+const FIB_618: f64 = 0.618;
+const FIB_786: f64 = 0.786;
 
 pub fn calc_symbol(
     snapshot: &StateSnapshot,
     sym: &SymbolStrategy,
     p: &Btp2Params,
-    out: &mut Vec<OrderIntent>,
+    _out: &mut Vec<crate::types::OrderIntent>,
+    signals: &mut Vec<crate::types::Signal>,
     trace: &mut Vec<DecisionTrace>,
 ) {
     if !p.enabled {
         return;
     }
     let symbol = sym.symbol.as_str();
+
     // ---- 参数校验 ----
     if p.min_atr_ratio < 1.0
         || p.atr_n == 0
-        || p.super_overlap_ratio < 1.0
-        || p.super_min_body_pct < 0.0
-        || p.accel_break_pct < 0.0
-        || p.entry_tolerance_bps < 0.0
-        || p.entry_confirm_bars == 0
-        || p.entry_ttl_ms <= 0
-        || p.stop_fib <= 0.0
-        || p.stop_fib >= 1.0
+        || p.tolerance_bps < 0.0
         || p.tp_r_multiple <= 0.0
-        || p.leverage_min <= 0.0
-        || p.leverage_max < p.leverage_min
+        || p.warmup_boxes.max(2) < 2
     {
-        trace.push(reason(symbol, "btp2_bad_params"));
-        return;
-    }
-
-    // ---- 持仓检查 ----
-    let has_position = snapshot
-        .positions
-        .iter()
-        .any(|pos| pos.symbol == symbol && pos.size > 0.0);
-    if has_position {
-        trace.push(reason(symbol, "btp2_has_position"));
+        trace.push(reason(symbol, REASON_BAD_PARAMS));
         return;
     }
 
     // ---- 数据检查 ----
     let Some(candles) = snapshot.candles.get(symbol) else {
-        trace.push(reason(symbol, "btp2_no_data"));
+        trace.push(reason(symbol, REASON_NO_DATA));
         return;
     };
     let need = BOX_BARS * (p.warmup_boxes.max(2)) + p.atr_n;
     if candles.len() < need {
-        trace.push(reason(symbol, "btp2_warmup"));
+        trace.push(reason(symbol, REASON_WARMUP));
         return;
     }
 
     let now = snapshot.timestamp_ms;
-    let Some(spec) = snapshot.instruments.get(symbol) else {
-        return;
-    };
 
     // ---- ATR ----
     let atr = calc_atr(candles, p.atr_n);
@@ -82,83 +81,57 @@ pub fn calc_symbol(
         return;
     }
 
-    // ---- 收集已知箱体 ----
+    // ---- 收集已知箱体（完整收完的 5m 桶）----
     let boxes = collect_known_boxes(candles, now);
     if boxes.len() < 2 {
-        trace.push(reason(symbol, "btp2_no_boxes"));
+        trace.push(reason(symbol, REASON_NO_BOXES));
         return;
     }
-
-    let (b1, b2) = (&boxes[boxes.len() - 2], &boxes[boxes.len() - 1]);
+    let b0 = &boxes[boxes.len() - 2];
+    let b1 = &boxes[boxes.len() - 1];
 
     // ---- ATR 合格 ----
-    let h = b2.up - b2.low;
-    if h < p.min_atr_ratio * atr {
-        trace.push(reason(symbol, "btp2_box_atr_fail"));
+    if b1.up - b1.low < p.min_atr_ratio * atr {
+        trace.push(reason(symbol, REASON_BOX_ATR));
         return;
     }
-
-    // ---- 趋势判定 ----
-    let trend = classify_trend(b1, b2, p);
-    let Some(trend) = trend else {
-        trace.push(reason(symbol, "btp2_no_trend"));
-        return;
-    };
 
     // ---- 运行中箱体 ----
-    let Some(running) = get_running_box(candles, now) else {
+    let Some(runbox) = get_running_box(candles, now) else {
+        trace.push(reason(symbol, REASON_NO_RUNBOX));
         return;
     };
-
-    // ---- 入场形态 ----
-    let Some(entry) = detect_entry(&running, b2, &trend, p) else {
-        trace.push(reason(symbol, REASON_WAIT_FIB2));
-        return;
-    };
-
-    // ---- 仓位计算 ----
-    let available = snapshot
-        .available_usdt
-        .unwrap_or(snapshot.balance_usdt);
-    let margin = if p.fixed_margin_usdt > 0.0 {
-        p.fixed_margin_usdt
-    } else {
-        available * p.margin_frac
-    };
-    if margin <= 0.0 {
-        return;
-    }
-    let qty_base = margin / entry.price;
-    let lot = spec.lot_sz.max(1e-8);
-    let ct_val = spec.ct_val.max(1e-8);
-    let pos_size = ((qty_base * ct_val / lot).floor() * lot) / ct_val;
-    if pos_size <= 0.0 {
+    // 需要至少 K0、K1 两根
+    if runbox.bars.len() < 2 {
+        trace.push(reason(symbol, REASON_RUNBOX_SHORT));
         return;
     }
 
-    // ---- 杠杆 ----
-    let risk = (entry.price - entry.stop).abs() * pos_size;
-    let max_risk = available / p.leverage_min;
-    let lev = if risk <= 0.0 || risk >= max_risk {
-        p.leverage_min
-    } else {
-        let mut l = (available / risk).min(p.leverage_max).max(p.leverage_min);
-        l = l.floor();
-        if l < p.leverage_min {
-            l = p.leverage_min;
+    // ---- detect_entry：四种场景 ----
+    match detect_entry(b0, b1, &runbox, p) {
+        Some(EntrySignal { side, entry, stop, tp, hard_protect, trace_reason }) => {
+            // 额外把 hard_protect 塞进 reason 里（用 ; 分隔，供回测渲染用）
+            let reason_str = match hard_protect {
+                Some(hp) => format!("{};hp={}", trace_reason, hp),
+                None => trace_reason.to_string(),
+            };
+            signals.push(crate::types::Signal {
+                symbol: symbol.to_string(),
+                side,
+                entry_price: Some(entry),
+                stop_loss: Some(stop),
+                take_profit: Some(tp),
+                confidence: 0.8,
+                source: "btp2".into(),
+                reason: reason_str,
+                ts_ms: snapshot.timestamp_ms,
+                stack_weight: 1.0,
+            });
+            trace.push(reason(symbol, REASON_ENTRY));
         }
-        l
-    };
-
-    // ---- 预埋挂单 ----
-    submit_entry(out, trace, symbol, entry.price, pos_size, entry.side, lev, p.entry_ttl_ms);
-    submit_stop(out, trace, symbol, entry.stop, pos_size, entry.side, lev);
-    if p.hedge_enabled {
-        let hedge_price = match entry.side {
-            Side::Long => fib(b2.low, b2.up, p.hedge_fib_long.min(0.99)),
-            Side::Short => fib(b2.low, b2.up, p.hedge_fib_short.max(0.01)),
-        };
-        submit_hedge(out, trace, symbol, hedge_price, pos_size, entry.side, lev);
+        None => {
+            trace.push(reason(symbol, REASON_WAIT));
+        }
     }
 }
 
@@ -212,13 +185,7 @@ fn collect_known_boxes(candles: &[Candle], now_ms: i64) -> Vec<Box> {
                 low = low.min(c.low);
                 up = up.max(c.high);
             }
-            result.push(Box {
-                low,
-                up,
-                start_ms: cur_start,
-                end_ms: cur_start + block,
-                bars,
-            });
+            result.push(Box { low, up, start_ms: cur_start, end_ms: cur_start + block, bars });
         }
         cur_start += block;
     }
@@ -240,259 +207,174 @@ fn get_running_box(candles: &[Candle], now_ms: i64) -> Option<Box> {
         low = low.min(c.low);
         up = up.max(c.high);
     }
-    Some(Box {
-        low,
-        up,
-        start_ms: start,
-        end_ms: start + block,
-        bars,
-    })
+    Some(Box { low, up, start_ms: start, end_ms: start + block, bars })
 }
 
 // ====================================================================
-// 趋势判定
+// 斐波那契 + 容差工具
 // ====================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TrendKind {
-    SuperUp,
-    SuperDown,
-    AccelUp,
-    AccelDown,
-}
-
-fn classify_trend(b1: &Box, b2: &Box, p: &Btp2Params) -> Option<TrendKind> {
-    let overlap = (b1.up.min(b2.up) - b1.low.max(b2.low)).max(0.0);
-
-    // 震荡
-    if b2.up <= b1.up && b2.low >= b1.low {
-        return None;
-    }
-
-    // 必须等 b2 第一根 K 线收齐（b2 必须是"已知箱体"——完整的 5 根都收完）
-    if b2.bars.len() < BOX_BARS {
-        return None;
-    }
-    let first_bar = &b2.bars[0];
-    let body_pct = (first_bar.close - first_bar.open).abs() / first_bar.open * 100.0;
-
-    // 超级上涨
-    if b2.up > b1.up {
-        let breakout = b2.up - b1.up;
-        let super_cond = p.super_enabled
-            && body_pct >= p.super_min_body_pct
-            && first_bar.close > first_bar.open
-            && (overlap == 0.0 || breakout >= overlap * p.super_overlap_ratio);
-        if super_cond {
-            return Some(TrendKind::SuperUp);
-        }
-        // 加速上涨
-        if b2.up > b1.up * (1.0 + p.accel_break_pct / 100.0) {
-            return Some(TrendKind::AccelUp);
-        }
-    }
-    // 超级下跌
-    if b2.low < b1.low {
-        let breakdown = b1.low - b2.low;
-        let super_cond = p.super_enabled
-            && body_pct >= p.super_min_body_pct
-            && first_bar.close < first_bar.open
-            && (overlap == 0.0 || breakdown >= overlap * p.super_overlap_ratio);
-        if super_cond {
-            return Some(TrendKind::SuperDown);
-        }
-        // 加速下跌
-        if b2.low < b1.low * (1.0 - p.accel_break_pct / 100.0) {
-            return Some(TrendKind::AccelDown);
-        }
-    }
-    None
-}
-
-// ====================================================================
-// 入场形态
-// ====================================================================
-
-#[derive(Debug, Clone)]
-struct EntrySignal {
-    side: Side,
-    price: f64,
-    stop: f64,
-    tp: f64,
-}
-
-fn detect_entry(running: &Box, known: &Box, trend: &TrendKind, p: &Btp2Params) -> Option<EntrySignal> {
-    let bars = &running.bars;
-    if bars.len() < p.entry_confirm_bars {
-        return None;
-    }
-
-    match trend {
-        TrendKind::SuperUp | TrendKind::AccelUp => {
-            // 做多：运行中箱体回调到 known 的 fib 78.6% + 企稳
-            let down_count = bars
-                .windows(2)
-                .filter(|w| w[1].close < w[0].close || w[1].close < w[1].open)
-                .count();
-            if down_count < p.entry_confirm_bars.saturating_sub(1) {
-                return None;
-            }
-            let fib_target = fib(known.low, known.up, 0.786);
-            let fib_protect = fib(known.low, known.up, 0.618);
-            let tol = p.entry_tolerance_bps / 10000.0;
-
-            for bar in bars {
-                let diff = (bar.close - fib_target).abs() / fib_target;
-                if diff > tol {
-                    continue;
-                }
-                if bar.low < fib_protect {
-                    continue;
-                }
-                // 破位否决
-                if bar.close < fib_target && bar.close < bar.open {
-                    continue;
-                }
-                let entry_price = bar.close * (1.0 + p.entry_offset_bps / 10000.0);
-                let stop = fib(known.low, known.up, p.stop_fib);
-                let r = entry_price - stop;
-                let tp = entry_price + p.tp_r_multiple * r;
-                return Some(EntrySignal {
-                    side: Side::Long,
-                    price: entry_price,
-                    stop,
-                    tp,
-                });
-            }
-            None
-        }
-        TrendKind::SuperDown | TrendKind::AccelDown => {
-            let up_count = bars
-                .windows(2)
-                .filter(|w| w[1].close > w[0].close || w[1].close > w[1].open)
-                .count();
-            if up_count < p.entry_confirm_bars.saturating_sub(1) {
-                return None;
-            }
-            let fib_target = fib(known.low, known.up, 0.236);
-            let fib_protect = fib(known.low, known.up, 0.382);
-            let tol = p.entry_tolerance_bps / 10000.0;
-
-            for bar in bars {
-                let diff = (bar.close - fib_target).abs() / fib_target;
-                if diff > tol {
-                    continue;
-                }
-                if bar.high > fib_protect {
-                    continue;
-                }
-                if bar.close > fib_target && bar.close > bar.open {
-                    continue;
-                }
-                let entry_price = bar.close * (1.0 - p.entry_offset_bps / 10000.0);
-                let stop = fib(known.low, known.up, p.stop_fib);
-                let r = stop - entry_price;
-                let tp = entry_price - p.tp_r_multiple * r;
-                return Some(EntrySignal {
-                    side: Side::Short,
-                    price: entry_price,
-                    stop,
-                    tp,
-                });
-            }
-            None
-        }
-    }
-}
 
 fn fib(low: f64, up: f64, ratio: f64) -> f64 {
     low + (up - low) * ratio
 }
 
+fn bps_diff(a: f64, b: f64) -> f64 {
+    let avg = (a + b) / 2.0;
+    if avg <= 0.0 { f64::INFINITY } else { (a - b).abs() / avg * 10000.0 }
+}
+
+fn touches_from_below(bar_high: f64, fib_level: f64, tol_bps: f64) -> bool {
+    bar_high >= fib_level - tol_bps / 10000.0 * fib_level
+}
+
+fn touches_from_above(bar_low: f64, fib_level: f64, tol_bps: f64) -> bool {
+    bar_low <= fib_level + tol_bps / 10000.0 * fib_level
+}
+
 // ====================================================================
-// 挂单
+// 超级趋势判定（固定 fib 公式，不做参数）
 // ====================================================================
 
-fn submit_entry(
-    out: &mut Vec<OrderIntent>,
-    trace: &mut Vec<DecisionTrace>,
-    symbol: &str,
-    price: f64,
-    size: f64,
-    side: Side,
-    leverage: f64,
-    _ttl_ms: i64,
-) {
-    out.push(OrderIntent {
-        symbol: symbol.into(),
-        side,
-        action: "place".into(),
-        order_type: "limit".into(),
-        price,
-        size,
-        reduce_only: false,
-        reason: REASON_ENTRY_FIB2.into(),
-        leverage,
-        signals: vec!["btp2".into()],
-    });
-    trace.push(reason(symbol, REASON_ENTRY_FIB2));
+/// 超级上涨：b1 箱体整体位置抬升到 b0 的高位区域
+/// b1.low > b0.up - (b0.up - b0.low) * 0.786
+fn is_super_up(b0: &Box, b1: &Box) -> bool {
+    let r = b0.up - b0.low;
+    b1.low > b0.up - r * FIB_786
 }
 
-fn submit_stop(
-    out: &mut Vec<OrderIntent>,
-    trace: &mut Vec<DecisionTrace>,
-    symbol: &str,
-    price: f64,
-    size: f64,
-    side: Side,
-    leverage: f64,
-) {
-    let stop_side = match side {
-        Side::Long => Side::Short,
-        Side::Short => Side::Long,
-    };
-    out.push(OrderIntent {
-        symbol: symbol.into(),
-        side: stop_side,
-        action: "place".into(),
-        order_type: "trigger".into(),
-        price,
-        size,
-        reduce_only: true,
-        reason: REASON_SL_FIB2.into(),
-        leverage,
-        signals: vec!["btp2_sl".into()],
-    });
-    trace.push(reason(symbol, REASON_SL_FIB2));
+/// 超级下跌：b1.up 精准落在 b0 的 fib23.6% ~ fib38.2% 之间
+/// b0.low + 0.236×range ≤ b1.up < b0.low + 0.382×range
+fn is_super_down(b0: &Box, b1: &Box) -> bool {
+    let r = b0.up - b0.low;
+    let lo = b0.low + r * FIB_236;
+    let hi = b0.low + r * FIB_382;
+    b1.up >= lo && b1.up < hi
 }
 
-fn submit_hedge(
-    out: &mut Vec<OrderIntent>,
-    trace: &mut Vec<DecisionTrace>,
-    symbol: &str,
-    price: f64,
-    size: f64,
-    side: Side,
-    leverage: f64,
-) {
-    out.push(OrderIntent {
-        symbol: symbol.into(),
-        side,
-        action: "place".into(),
-        order_type: "trigger".into(),
-        price,
-        size,
-        reduce_only: false,
-        reason: REASON_HEDGE_FIB2.into(),
-        leverage,
-        signals: vec!["btp2_hedge".into()],
-    });
-    trace.push(reason(symbol, REASON_HEDGE_FIB2));
+// ====================================================================
+// 铁底 / 铁顶
+// ====================================================================
+
+fn is_iron_floor(k0: &Candle, k1: &Candle, tol_bps: f64) -> bool {
+    bps_diff(k0.low, k1.low) <= tol_bps
 }
+
+fn is_iron_ceiling(k0: &Candle, k1: &Candle, tol_bps: f64) -> bool {
+    bps_diff(k0.high, k1.high) <= tol_bps
+}
+
+// ====================================================================
+// 入场信号
+// ====================================================================
+
+#[derive(Debug, Clone)]
+struct EntrySignal {
+    side: Side,
+    entry: f64,
+    stop: f64,
+    tp: f64,
+    /// 反转场景入场后硬保护 fib 位（price 反向触此线 → 强制平）
+    hard_protect: Option<f64>,
+    trace_reason: &'static str,
+}
+
+// ====================================================================
+// 核心：四种场景 detect_entry
+// ====================================================================
+
+fn detect_entry(b0: &Box, b1: &Box, runbox: &Box, p: &Btp2Params) -> Option<EntrySignal> {
+    let k0 = &runbox.bars[0];
+    let k1 = &runbox.bars[1];
+    let tol = p.tolerance_bps;
+
+    let range = b1.up - b1.low;
+    let fib236 = fib(b1.low, b1.up, FIB_236);
+    let fib382 = fib(b1.low, b1.up, FIB_382);
+    let fib500 = fib(b1.low, b1.up, FIB_500);
+    let fib618 = fib(b1.low, b1.up, FIB_618);
+    let fib786 = fib(b1.low, b1.up, FIB_786);
+
+    // ===== 反转场景（优先判定，需要 b0→b1 超级趋势 + runbox 破 b1 极值）=====
+
+    // 场景二：多头衰减反转 → 空
+    if is_super_up(b0, b1)
+        && runbox.low < b1.low                                    // 破底
+        && (k0.open < fib500 || runbox.low < fib500) {            // 自上而下破 fib50%
+        let entry = fib382;
+        let stop = (fib500 + fib618) / 2.0;
+        let r = stop - entry;
+        if r > 0.0 {
+            let tp = entry - p.tp_r_multiple * r;
+            return Some(EntrySignal {
+                side: Side::Short,
+                entry, stop, tp,
+                hard_protect: Some(fib618),
+                trace_reason: REASON_B,
+            });
+        }
+    }
+
+    // 场景四：空头衰减反转 → 多
+    if is_super_down(b0, b1)
+        && runbox.up > b1.up                                      // 破顶
+        && (k0.open > fib500 || runbox.up > fib500) {              // 自下而上破 fib50%
+        let entry = fib618;
+        let stop = (fib382 + fib500) / 2.0;
+        let r = entry - stop;
+        if r > 0.0 {
+            let tp = entry + p.tp_r_multiple * r;
+            return Some(EntrySignal {
+                side: Side::Long,
+                entry, stop, tp,
+                hard_protect: Some(fib382),
+                trace_reason: REASON_D,
+            });
+        }
+    }
+
+    // ===== 延续场景 =====
+
+    // 场景一：多头延续（铁底 + 自下而上触 fib23.6% + 未破 b1.low）
+    if is_iron_floor(k0, k1, tol)
+        && (touches_from_below(k0.high, fib236, tol) || touches_from_below(k1.high, fib236, tol))
+        && runbox.low >= b1.low {
+        let entry = fib500;
+        let tp = fib786;
+        let r = tp - entry;
+        let stop = if r > 0.0 { entry - 2.0 * r } else { entry };
+        return Some(EntrySignal {
+            side: Side::Long,
+            entry, stop, tp,
+            hard_protect: None,
+            trace_reason: REASON_A,
+        });
+    }
+
+    // 场景三：空头延续（铁顶 + 自上而下触 fib78.6% + 未破 b1.up）
+    if is_iron_ceiling(k0, k1, tol)
+        && (touches_from_above(k0.low, fib786, tol) || touches_from_above(k1.low, fib786, tol))
+        && runbox.up <= b1.up {
+        let entry = fib500;
+        let tp = fib236;
+        let r = entry - tp;
+        let stop = if r > 0.0 { entry + 2.0 * r } else { entry };
+        return Some(EntrySignal {
+            side: Side::Short,
+            entry, stop, tp,
+            hard_protect: None,
+            trace_reason: REASON_C,
+        });
+    }
+
+    // 兜底：range 未使用（避免编译器警告）
+    let _ = range;
+    None
+}
+
+// ====================================================================
+// 工具
+// ====================================================================
 
 fn reason(symbol: &str, msg: &str) -> DecisionTrace {
-    DecisionTrace {
-        symbol: symbol.into(),
-        reason: msg.into(),
-    }
+    DecisionTrace { symbol: symbol.into(), reason: msg.into() }
 }

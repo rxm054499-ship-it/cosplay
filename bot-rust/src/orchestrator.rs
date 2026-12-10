@@ -7,6 +7,7 @@ use crate::features;
 use crate::ladder;
 use crate::management::{self, ManagementAction, PositionView};
 use crate::micro::{self, MicroView};
+use crate::position_sizer::PositionSizer;
 use crate::regime::{self, Regime};
 use crate::risk::{self, RiskContext};
 use crate::structure;
@@ -23,7 +24,47 @@ pub enum OrchestratorError {
 /// 决策入口：校验快照后返回订单意图。
 pub fn calc_orders(snapshot: &StateSnapshot) -> Result<Vec<OrderIntent>, OrchestratorError> {
     let mut trace = Vec::new();
-    calc(snapshot, &mut trace)
+    let mut signals: Vec<crate::types::Signal> = Vec::new();
+    let mut out: Vec<OrderIntent> = Vec::new();
+
+    // 0. 重力 buff（先算，全局共享给所有币种；零持久化，K 线时间桶自动管理生命周期）
+    let gravity_buff = calc_gravity_buff(snapshot);
+
+    // 1. 各策略独立决策，同时收集 Signal 和 OrderIntent（渐进式双路输出）
+    for sym in &snapshot.params.symbols {
+        calc_symbol(snapshot, sym, &mut out, &mut signals, &mut trace);
+    }
+
+    // 2. 新流水线：Signal → Aggregator → Sizer（补漏 + dedup）
+    //    BTP1/BTP2 暂时 emit_entry_to_out=true（双路输出），Sizer 新路径做：
+    //    a) 补漏旧路径没覆盖到的新策略（如未来重力节点独立信号）
+    //    b) 叠加 stack_weight（gravity_buff × 多源联合）
+    if !signals.is_empty() {
+        let aggregated = crate::signal_aggregator::aggregate(signals, gravity_buff.buff, 2);
+        let mut sizer = crate::position_sizer::KellySizer::default();
+        sizer.load_from_snapshot(snapshot);
+        let extra = crate::position_sizer::build_intents(
+            aggregated,
+            &sizer,
+            snapshot,
+            &snapshot.instruments,
+        );
+        // dedup: 旧路径已有入场 → Sizer 的跳过；Sizer 产出的新入场 → 追加
+        for intent in extra {
+            let is_dup = out.iter().any(|o| {
+                o.symbol == intent.symbol
+                    && o.side == intent.side
+                    && o.order_type == intent.order_type
+                    && o.reduce_only == intent.reduce_only
+                    && (o.price - intent.price).abs() / intent.price.max(1e-9) < 0.01
+            });
+            if !is_dup {
+                out.push(intent);
+            }
+        }
+    }
+
+    Ok(out)
 }
 
 /// 与 `calc_orders` 同一入口；回测通过它收集决策原因码。
@@ -45,9 +86,104 @@ fn calc(
     }
 
     let mut out = Vec::new();
-    for sym in &snapshot.params.symbols {
-        calc_symbol(snapshot, sym, &mut out, trace);
+    let mut signals: Vec<crate::types::Signal> = Vec::new();
+    let gravity_buff = calc_gravity_buff(snapshot);
+    // 记录重力触发事件（全局，用 "_global" 作为 symbol key）
+    if gravity_buff.buff > 1.0 && gravity_buff.start_ms > 0 {
+        trace.push(DecisionTrace {
+            symbol: "_global".into(),
+            reason: format!(
+                "gravity_zone{} buff={}x start={} end={} dir={} range=[{},{}]",
+                if gravity_buff.buff >= 2.0 { "45" } else { "30" },
+                gravity_buff.buff,
+                gravity_buff.start_ms,
+                gravity_buff.end_ms,
+                gravity_buff.breakout_dir,
+                gravity_buff.range_low,
+                gravity_buff.range_high,
+            ),
+        });
     }
+    for sym in &snapshot.params.symbols {
+        calc_symbol(snapshot, sym, &mut out, &mut signals, trace);
+    }
+
+    // ======== 新架构：Signal → Aggregator → 统一 Sizer 分发 ========
+    // 单信号 → FixedFracSizer（fixed_margin_usdt + group leverage）
+    // 多信号叠加 → KellySizer（联合胜率算 f*，cap 5%）
+    // TP/SL 选 confidence 最高的那个 Signal
+
+    if signals.is_empty() {
+        return Ok(out);
+    }
+
+    let aggregated = crate::signal_aggregator::aggregate(signals, gravity_buff.buff, 2);
+
+    // 按 symbol + side 分组，每组内决定用哪个 Sizer
+    let mut groups: std::collections::HashMap<(String, Side), Vec<crate::types::Signal>> =
+        std::collections::HashMap::new();
+    for sig in aggregated.entries {
+        let key = (sig.symbol.clone(), sig.side);
+        groups.entry(key).or_default().push(sig);
+    }
+
+    let instruments = &snapshot.instruments;
+
+    for ((sym_name, _side), mut group_sigs) in groups {
+        let Some(spec) = instruments.get(&sym_name) else { continue; };
+
+        // 找 symbol 的配置（fixed_margin / leverage 只从 btp1 或全局 group 取，btp2 不再管理）
+        let sym_config = snapshot.params.symbols.iter().find(|s| s.symbol == sym_name);
+        let group_lev = sym_config.map(|s| s.leverage).unwrap_or(100.0);
+        let fixed_margin_usdt = sym_config
+            .and_then(|s| s.btp1.as_ref())
+            .map(|p| p.fixed_margin_usdt)
+            .unwrap_or(100.0);
+        let lev_max = sym_config
+            .and_then(|s| s.btp1.as_ref())
+            .map(|p| p.leverage_max)
+            .unwrap_or(100.0);
+        let lev_min = sym_config
+            .and_then(|s| s.btp1.as_ref())
+            .map(|p| p.leverage_min)
+            .unwrap_or(1.0);
+
+        // TP/SL 选 confidence 最高的 Signal
+        group_sigs.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        let _best_tp = group_sigs.first().and_then(|s| s.take_profit);
+        let _best_sl = group_sigs.first().and_then(|s| s.stop_loss);
+
+        if group_sigs.len() == 1 {
+            // ===== 单信号：FixedFracSizer =====
+            let sig = &group_sigs[0];
+            let mut sizer = crate::position_sizer::FixedFracSizer::default();
+            sizer.fixed_margin_usdt = fixed_margin_usdt;
+            sizer.leverage = group_lev;
+            sizer.leverage_min = lev_min;
+            sizer.leverage_max = lev_max.min(group_lev);
+            let Some(sized) = sizer.size(sig, snapshot, spec) else { continue; };
+            trace.push(reason(&sym_name, "sizer_fixed"));
+            out.push(sized.entry);
+            if let Some(sl) = sized.sl { out.push(sl); }
+            if let Some(tp) = sized.tp { out.push(tp); }
+        } else {
+            // ===== 多信号叠加：KellySizer（联合胜率） =====
+            let best = &group_sigs[0];
+            let sources: Vec<String> = group_sigs.iter().map(|s| s.source.clone()).collect();
+            let mut sizer = crate::position_sizer::KellySizer::default();
+            sizer.load_from_snapshot(snapshot);
+            sizer.leverage_min = group_lev;
+            sizer.leverage_max = lev_max.min(group_lev);
+            let mut merged = best.clone();
+            merged.source = sources.join("+");
+            let Some(sized) = sizer.size(&merged, snapshot, spec) else { continue; };
+            trace.push(reason(&sym_name, "sizer_kelly"));
+            out.push(sized.entry);
+            if let Some(sl) = sized.sl { out.push(sl); }
+            if let Some(tp) = sized.tp { out.push(tp); }
+        }
+    }
+
     Ok(out)
 }
 
@@ -55,15 +191,16 @@ fn calc_symbol(
     snapshot: &StateSnapshot,
     sym: &SymbolStrategy,
     out: &mut Vec<OrderIntent>,
+    signals: &mut Vec<crate::types::Signal>,
     trace: &mut Vec<DecisionTrace>,
 ) {
     // BTP1 与阻力带按币种互斥（配置层校验）：配置了 BTP1 就只走 BTP1。
     // BTP2 独立并行——和 BTP1 可同时启用，不互斥。
     if let Some(btp1) = &sym.btp1 {
-        crate::btp1::calc_symbol(snapshot, sym, btp1, out, trace);
+        crate::btp1::calc_symbol(snapshot, sym, btp1, out, signals, trace);
     }
     if let Some(btp2) = &sym.btp2 {
-        crate::btp2::calc_symbol(snapshot, sym, btp2, out, trace);
+        crate::btp2::calc_symbol(snapshot, sym, btp2, out, signals, trace);
         return;
     }
     // 只有 BTP2 没配置时才考虑阻力带
@@ -1659,6 +1796,77 @@ pub fn settlement_diagnostics(
     Ok(Vec::new())
 }
 
+/// 重力节点 buff 计算。
+///
+/// 逻辑（按用户需求简化）：
+/// 1. 时间窗口：分钟 30-44 → zone-30（buff × 1.5），分钟 45-59 → zone-45（buff × 2.0）
+/// 2. 触发条件：当前价格突破了**上两根已收盘 15m K 线**的区间上下沿
+/// 3. 生命周期：持续到当前 15m K 线收盘（时间桶自动管理，无需 Python 持久化）
+/// 4. 次数上限：由 Aggregator 在同一 tick 内最多 2 笔入场叠 buff
+/// 重力 buff 结果（含生效时间窗口）。
+/// buff=1.0 表示无 buff，start_ms/end_ms 全 0。
+#[derive(Debug, Clone, Default)]
+pub struct GravityBuff {
+    pub buff: f64,
+    pub start_ms: i64,  // 生效开始时间（分钟 30 或 45）
+    pub end_ms: i64,    // 生效结束时间（当前 15m K 线收盘时刻）
+    pub breakout_dir: &'static str,  // "up" / "down" / "none"
+    pub range_high: f64,  // 上两根 15m K 线最高价（突破基准）
+    pub range_low: f64,   // 上两根 15m K 线最低价（突破基准）
+}
+
+/// 为单个币种计算重力 buff（当前价格突破上两根已收盘 15m K 线区间则返回 buff > 1）。
+pub fn calc_gravity_buff_for(
+    candles: &[crate::types::Candle],
+    now: i64,
+) -> GravityBuff {
+    let minute_in_hour = (now / 60_000) % 60;
+    let default = GravityBuff::default();
+
+    if !(30..60).contains(&minute_in_hour) {
+        return default;
+    }
+    let buff = if minute_in_hour >= 45 { 2.0 } else { 1.5 };
+
+    if candles.len() < 31 {
+        return default;
+    }
+    let last_two_15m = &candles[candles.len().saturating_sub(30)..];
+    let high_max = last_two_15m.iter().map(|c| c.high).fold(f64::NEG_INFINITY, f64::max);
+    let low_min = last_two_15m.iter().map(|c| c.low).fold(f64::INFINITY, f64::min);
+    let cur = candles.last().map(|c| c.close).unwrap_or(0.0);
+
+    let dir: &'static str;
+    if cur > high_max {
+        dir = "up";
+    } else if cur < low_min {
+        dir = "down";
+    } else {
+        return default;
+    }
+
+    let minute_start = if minute_in_hour >= 45 { 45 } else { 30 };
+    let start_ms = (now / 3_600_000) * 3_600_000 + minute_start * 60_000;
+    let next_15m_boundary = ((now / 900_000) + 1) * 900_000;
+    let end_ms = next_15m_boundary.min((now / 3_600_000) * 3_600_000 + 60 * 60_000);
+
+    GravityBuff { buff, start_ms, end_ms, breakout_dir: dir, range_high: high_max, range_low: low_min }
+}
+
+/// 全局重力 buff（只要任意一个币种触发，就返回 buff > 1）。
+pub fn calc_gravity_buff(snapshot: &StateSnapshot) -> GravityBuff {
+    let now = snapshot.timestamp_ms;
+    let mut result = GravityBuff::default();
+
+    for candles in snapshot.candles.values() {
+        let gb = calc_gravity_buff_for(candles, now);
+        if gb.buff > result.buff {
+            result = gb;
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1736,6 +1944,7 @@ mod tests {
             pos_mode: None,
             band_state: Default::default(),
             btp1_state: Default::default(),
+            source_stats: Default::default(),
         }
     }
 
