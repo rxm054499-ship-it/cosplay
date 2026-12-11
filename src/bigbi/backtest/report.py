@@ -37,10 +37,10 @@ KIND_CN = {
     KIND_NEAR: "近突破",
     KIND_NONE: "无信号",
     KIND_LAST: "末根破沿",
-    KIND_BTP2_SC1: "场景一·多头延续",
-    KIND_BTP2_SC2: "场景二·空头衰减→空",
-    KIND_BTP2_SC3: "场景三·空头延续",
-    KIND_BTP2_SC4: "场景四·多头衰减→多",
+    KIND_BTP2_SC1: "一·多延续",
+    KIND_BTP2_SC2: "二·多衰竭",
+    KIND_BTP2_SC3: "三·空延续",
+    KIND_BTP2_SC4: "四·空衰竭",
 }
 # 只定义当前在用的 kind 颜色（8 项）
 KIND_COLORS = {
@@ -86,11 +86,13 @@ REASON_CN = {
     "btp1_indicator_exit_place": "指标离场挂单：挂出或重挂提前离场单",
     # ===== BTP1 重力节点 =====
     "btp1_gravity_boost": "重力节点加仓：前两根 15m 箱体被刺破，信号加权",
-    # ===== BTP2 入场场景（四种） =====
-    "btp2_sc1_long_cont": "BTP2 场景一·多头延续：铁底 + 自下而上触 b1.fib23.6% + runbox 未破 b1.low",
-    "btp2_sc2_long_exhaust": "BTP2 场景二·空头衰减→空：超级上涨 + runbox 破 b1.low + 自上而下破 b1.fib50%",
-    "btp2_sc3_short_cont": "BTP2 场景三·空头延续：铁顶 + 自上而下触 b1.fib78.6% + runbox 未破 b1.up",
-    "btp2_sc4_short_exhaust": "BTP2 场景四·多头衰减→多：超级下跌 + runbox 破 b1.up + 自下而上破 b1.fib50%",
+    # ===== BTP2 入场场景（四种，rev2）=====
+    "btp2_dec_long": "BTP2 多决策：fib50 向上穿越",
+    "btp2_dec_short": "BTP2 空决策：fib50 向下穿越",
+    "btp2_sc1_long_cont": "BTP2 场景一·多延续：触 fib78.6% + 回调守 50~61.8",
+    "btp2_sc2_long_exh": "BTP2 场景二·多衰竭：前置涨停停 + fib50 破 或 未触 fib78.6",
+    "btp2_sc3_short_cont": "BTP2 场景三·空延续：触 fib23.6% + 反弹守 38.2~50",
+    "btp2_sc4_short_exh": "BTP2 场景四·空衰竭：前置跌停停 + fib78.6 未突破",
     # ===== 通用 =====
     "hard_stop_loss": "硬止损：触及全局风控止损线",
 }
@@ -255,7 +257,13 @@ def box_decision(box_fill: dict | None, kind: int) -> tuple[str, str]:
 
 
 def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list]:
-    raw: list[list] = []
+    """收集所有 5m 对齐完整箱体，每箱有两层：kind=3（灰色底层，永远画）+ BTP1 分类（0/1/4 叠加）。
+
+    返回的 boxes 列表里：
+    - 所有箱体以 kind=3 先存一份（灰色底层，永远显示，不受任何开关影响）
+    - 叠加标记（kind 0/1/4 严格/近/末根破沿、kind 10-13 BTP2 四种场景）额外追加，draw loop 先画底层再画叠加
+    """
+    raw: list[list] = []  # (ts, mon_end, up, low, kind_from_classify)
     for i in range(len(bars) - 4):
         ts = int(bars[i]["ts_ms"])
         if ts % BOX_MS != 0:
@@ -289,7 +297,7 @@ def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list
         kind = classify_box(block, prev_block, monitor, p)
         raw.append([ts, mon_end, up, low, kind])
 
-    # 每笔开仓只归属一个箱体：监控窗口重叠时取 mon_end 最近（最大）的那个，避免重复标注。
+    # 每笔开仓只归属一个箱体（监控窗口重叠时取 mon_end 最近）
     assigned: dict[int, dict] = {}
     for f in entry_fills:
         ts = int(f.get("opened_ms") or f.get("ts_ms") or 0)
@@ -306,12 +314,20 @@ def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list
         hit = assigned.get(idx)
         label, color = box_decision(hit, kind)
         hot = 1 if hit is not None else 0
-        boxes.append([ts, mon_end, up, low, kind, mon_end + BOX_MS, hot, label, color])
+        # 1. 灰色底层 kind=3（所有完整 5m 箱体都有，永远画）
+        boxes.append([ts, mon_end, up, low, KIND_NONE, mon_end + BOX_MS, 0, "底层", "#94a3b8"])
+        # 2. 叠加标记层（BTP1 kind 0/1/4 或 BTP2 kind 10-13）
+        if kind != KIND_NONE:
+            boxes.append([ts, mon_end, up, low, kind, mon_end + BOX_MS, hot, label, color])
     return boxes
 
 
 # ====================================================================
-# BTP2 候选箱体（Python 侧独立实现，与 Rust btp2.rs is_super_up / is_super_down 同口径）
+# BTP2 候选箱体（rev2：前置铁顶/铁底扫描 + 四种新场景）
+KIND_BTP2_SC1 = 10  # 一·多延续
+KIND_BTP2_SC2 = 11  # 二·多衰竭
+KIND_BTP2_SC3 = 12  # 三·空延续
+KIND_BTP2_SC4 = 13  # 四·空衰竭
 # ====================================================================
 
 FIB_236, FIB_382, FIB_500, FIB_618, FIB_786 = 0.236, 0.382, 0.500, 0.618, 0.786
@@ -345,20 +361,76 @@ def _is_iron_ceiling(k0: dict, k1: dict, tol_bps: float = 5.0) -> bool:
     return avg > 0 and abs(float(k0["high"]) - float(k1["high"])) / avg * 10000.0 <= tol_bps
 
 
+def _box_has_iron_floor(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
+    for i in range(len(bx_bars) - 1):
+        avg = (float(bx_bars[i]["low"]) + float(bx_bars[i + 1]["low"])) / 2.0
+        if avg > 0 and abs(float(bx_bars[i]["low"]) - float(bx_bars[i + 1]["low"])) / avg * 10000.0 <= tol_bps:
+            return True
+    return False
+
+def _box_has_iron_ceiling(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
+    for i in range(len(bx_bars) - 1):
+        avg = (float(bx_bars[i]["high"]) + float(bx_bars[i + 1]["high"])) / 2.0
+        if avg > 0 and abs(float(bx_bars[i]["high"]) - float(bx_bars[i + 1]["high"])) / avg * 10000.0 <= tol_bps:
+            return True
+    return False
+
+def _touches_from_below(bar_high: float, fib: float, tol_bps: float = 5.0) -> bool:
+    return bar_high >= fib - tol_bps / 10000.0 * fib
+
+def _touches_from_above(bar_low: float, fib: float, tol_bps: float = 5.0) -> bool:
+    return bar_low <= fib + tol_bps / 10000.0 * fib
+
+def _scan_iron_bg_global(known: list[dict], tol_bps: float) -> tuple[str, dict | None]:
+    """全局前置扫描 — 完整复刻 Rust scan_iron_background。
+
+    从最近已知箱体往前扫，直到找到：
+      rising + b1铁顶 + b2铁顶 → ("super_up", b2)
+      falling + b1铁底 + b2铁底 → ("super_down", b2)
+      停停停 → 跳过继续
+      都没找到 → ("flat", 最近的 known)
+    """
+    for i in range(len(known) - 1, 1, -1):
+        b0 = known[i - 2]
+        b1 = known[i - 1]
+        b2 = known[i]
+
+        b1_f, b1_c = _box_has_iron_floor(b1.get("bars", []), tol_bps), _box_has_iron_ceiling(b1.get("bars", []), tol_bps)
+        b2_f, b2_c = _box_has_iron_floor(b2.get("bars", []), tol_bps), _box_has_iron_ceiling(b2.get("bars", []), tol_bps)
+
+        # 方向判定：三箱体连续方向
+        rising = (b1["low"] > b0["low"] and b1["up"] > b0["up"]
+                  and b2["low"] > b1["low"] and b2["up"] > b1["up"])
+        falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"]
+                   and b2["low"] < b1["low"] and b2["up"] < b1["up"])
+
+        flat = (b1_f and b1_c) and (b2_f and b2_c)  # 停停停
+
+        if flat:
+            continue
+
+        if rising and b1_c and b2_c:
+            return ("super_up", b2)
+        if falling and b1_f and b2_f:
+            return ("super_down", b2)
+
+    return ("flat", known[-1] if known else None)
+
+
 def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
-    """BTP2 四种入场场景判定（仅最终触发的场景，不画候选层）。
+    """BTP2 rev2 四种场景判定（完整复刻 Rust btp2.rs calc_orders）。
 
-    判定时机 = runbox.ts + 2*BAR_MS（k0、k1 都收完，k2 尚未开盘）。
-    runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**，对齐 Rust 实盘）。
+    对齐 Rust：
+      对每个 runbox，截取当时已有的 known boxes 前缀 → scan_iron_background
+      得到专属 bg_kind + bg.b2，fib_base = bg.b2（scan 命中时）或 b1（fallback）
 
-    kind: 10=场景一多延续, 11=场景二空衰减→空, 12=场景三空延续, 13=场景四多衰减→多
+    kind: 10=一·多延续, 11=二·多衰竭, 12=三·空延续, 13=四·空衰竭
     返回格式：[ts, mon_end, up, low, kind, ext, hot, label, color]
-    其中 up=low=入箱体上沿/下沿（即 b1.up/b1.low），ext=mon_end（箱体自身结束时刻）
     """
     if len(bars) < BOX_BARS * 3:
         return []
 
-    # ---- 1. 收集已知 5m 箱体 ----
+    # ---- 1. 收集已知 5m 箱体（带 bars）----
     known: list[dict] = []
     for i in range(len(bars) - 4):
         ts = int(bars[i]["ts_ms"])
@@ -371,151 +443,212 @@ def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
             continue
         up = max(float(b["high"]) for b in block)
         low = min(float(b["low"]) for b in block)
-        known.append({"ts": ts, "up": up, "low": low})
+        known.append({"ts": ts, "up": up, "low": low, "bars": list(block)})
 
     if len(known) < 3:
         return []
 
+    known_by_ts = {bx["ts"]: bx for bx in known}
+
     # ---- 2. K 线索引 ----
     bar_by_ts = {int(b["ts_ms"]): b for b in bars}
 
-    # ---- 3. 遍历每个 runbox（known[i+1] 的下一个 5m 桶）----
+    # ---- 3. 遍历每个 runbox，独立 scan ----
     btp2_boxes: list[list] = []
     for i in range(len(known) - 2):
         b0 = known[i]
         b1 = known[i + 1]
-        runbox_ts = b1["ts"] + BOX_MS  # runbox 起点 = b1 结束
+        runbox_ts = b1["ts"] + BOX_MS
 
-        # k0, k1 = runbox 的前两根 1m K 线
         k0 = bar_by_ts.get(runbox_ts)
         k1 = bar_by_ts.get(runbox_ts + BAR_MS)
         if k0 is None or k1 is None or not good_bar(k0) or not good_bar(k1):
             continue
 
-        # runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**）
         rb_low = min(float(k0["low"]), float(k1["low"]))
         rb_up = max(float(k0["high"]), float(k1["high"]))
 
-        # b1 的 fib 位
-        b1_range = b1["up"] - b1["low"]
-        fib236 = b1["low"] + b1_range * FIB_236
-        fib382 = b1["low"] + b1_range * FIB_382
-        fib500 = b1["low"] + b1_range * FIB_500
-        fib618 = b1["low"] + b1_range * FIB_618
-        fib786 = b1["low"] + b1_range * FIB_786
+        # === 对这个 runbox：用当时已有的 known boxes 做 scan ===
+        prefix = known[: i + 2]
+        bg_kind, bg_b2 = _scan_iron_bg_global(prefix, tol_bps)
+
+        # fib_base 只用于斐波那契比率计算（场景判定需要）
+        if bg_b2 is not None and (bg_b2["up"] - bg_b2["low"]) > 0:
+            fib_base = bg_b2
+        else:
+            fib_base = b1
+
+        h = fib_base["up"] - fib_base["low"]
+        fib236 = fib_base["low"] + h * FIB_236
+        fib382 = fib_base["low"] + h * FIB_382
+        fib500 = fib_base["low"] + h * FIB_500
+        fib618 = fib_base["low"] + h * FIB_618
+        fib786 = fib_base["low"] + h * FIB_786
 
         tol_frac = tol_bps / 10000.0
 
-        # ===== 反转场景优先判定 =====
+        kind = -1
+        label = ""
 
-        # 场景二：多头衰减 → 空
-        if _is_super_up(b0, b1) and rb_low < b1["low"] and (
-            float(k0["open"]) < fib500 or rb_low < fib500
-        ):
+        if bg_kind == "super_up":
+            rb_down_fib50 = rb_low < fib500
+            never_touch_786 = rb_up < fib786 - tol_frac * fib786
+            if rb_down_fib50 or never_touch_786:
+                kind = KIND_BTP2_SC2
+                label = "二·多衰竭"
+
+        if kind < 0 and bg_kind == "super_down":
+            top_blocked = rb_up < fib786 - tol_frac * fib786
+            going_down = float(k1["close"]) < float(k0["open"]) or rb_low < float(k0["low"])
+            if top_blocked and going_down:
+                kind = KIND_BTP2_SC4
+                label = "四·空衰竭"
+
+        if kind < 0:
+            touch_786 = _touches_from_below(rb_up, fib786, tol_bps)
+            cb_ok = rb_low >= fib500
+            if touch_786 and cb_ok:
+                kind = KIND_BTP2_SC1
+                label = "一·多延续"
+
+        if kind < 0:
+            touch_236 = _touches_from_above(rb_low, fib236, tol_bps)
+            rb_ok = rb_up <= fib500
+            if touch_236 and rb_ok:
+                kind = KIND_BTP2_SC3
+                label = "三·空延续"
+
+        if kind >= 0:
+            # ★ 关键修复：画框用实际 5min 箱体的 up/low，而不是 fib_base 的 up/low ★
+            # runbox_ts 对应的完整 5min 箱体如果存在，用它的真实数值
+            actual_box = known_by_ts.get(runbox_ts)
+            if actual_box is not None:
+                draw_up = actual_box["up"]
+                draw_low = actual_box["low"]
+            else:
+                # 数据覆盖不足，fallback 到 runbox 内已有的 k0/k1
+                draw_up = max(rb_up, float(k0["high"]), float(k1["high"]))
+                draw_low = min(rb_low, float(k0["low"]), float(k1["low"]))
+
             btp2_boxes.append([
-                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
-                KIND_BTP2_SC2, runbox_ts + BOX_MS, 0,
-                "BTP2·场景二·空头衰减→空", KIND_COLORS[KIND_BTP2_SC2],
+                runbox_ts, runbox_ts + BOX_MS, draw_up, draw_low,
+                kind, runbox_ts + BOX_MS, 1, label, KIND_COLORS[kind]
             ])
-            continue
-
-        # 场景四：空头衰减 → 多
-        if _is_super_down(b0, b1) and rb_up > b1["up"] and (
-            float(k0["open"]) > fib500 or rb_up > fib500
-        ):
-            btp2_boxes.append([
-                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
-                KIND_BTP2_SC4, runbox_ts + BOX_MS, 0,
-                "BTP2·场景四·多头衰减→多", KIND_COLORS[KIND_BTP2_SC4],
-            ])
-            continue
-
-        # ===== 延续场景 =====
-
-        # 场景一：多头延续
-        if _is_iron_floor(k0, k1, tol_bps) and (
-            float(k0["high"]) >= fib236 - tol_frac * fib236
-            or float(k1["high"]) >= fib236 - tol_frac * fib236
-        ) and rb_low >= b1["low"]:
-            btp2_boxes.append([
-                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
-                KIND_BTP2_SC1, runbox_ts + BOX_MS, 0,
-                "BTP2·场景一·多头延续", KIND_COLORS[KIND_BTP2_SC1],
-            ])
-            continue
-
-        # 场景三：空头延续
-        if _is_iron_ceiling(k0, k1, tol_bps) and (
-            float(k0["low"]) <= fib786 + tol_frac * fib786
-            or float(k1["low"]) <= fib786 + tol_frac * fib786
-        ) and rb_up <= b1["up"]:
-            btp2_boxes.append([
-                runbox_ts, runbox_ts + BOX_MS, b1["up"], b1["low"],
-                KIND_BTP2_SC3, runbox_ts + BOX_MS, 0,
-                "BTP2·场景三·空头延续", KIND_COLORS[KIND_BTP2_SC3],
-            ])
-            continue
 
     return btp2_boxes
 
 
 def build_gravity(all_bars: list[dict], start_ms: int, end_ms: int, p: dict) -> list[list]:
-    """重力节点大箱体：节点前两根已收盘 15m 的合并上下沿（与 Rust gravity_signal 同口径）。"""
+    """重力节点箱体 — 对齐实盘 orchestrator.rs::calc_gravity_buff 新逻辑。
+
+    关键约束（必须 100% 对齐实盘）：
+    1. 触发窗口：zone-30 (min 30-44, buff×1.5) / zone-45 (min 45-59, buff×2.0)
+       — 硬编码，不吃 gravity_nodes_min 参数（老逻辑用那个，已废弃）
+    2. 参考区间：**最后两根已收盘 15m K 线**（= 当前时刻往前 30 根 1m）
+    3. 生效窗口：[start_of_zone, next_15m_boundary) — 持续到当前 15m K 线收盘
+    4. 触发展示：窗口内 close 突破 range_high/range_low 的 1m K 线位置
+
+    返回格式：同旧版兼容 draw loop
+      [src_start, src_end, up, low, [[zone_start, trigger_ts, side, buff_mult, end_ms], ...]]
+    """
+    # 参考区间固定 = 最后两根已收盘 15m = 30 根 1m K 线
+    REF_BARS = 30
+    # 两个 zone 的起始分钟（硬编码，对齐 calc_gravity_buff）
+    ZONE_STARTS = [30, 45]
+    # buff 倍率
+    ZONE_BUFF = {30: 1.5, 45: 2.0}
+
     if not p.get("gravity_enabled"):
         return []
-    nodes = [int(m) for m in (p.get("gravity_nodes_min") or []) if 0 <= int(m) < 60]
-    if not nodes:
-        return []
-    groups: dict[int, list] = {}
-    hour = start_ms - start_ms % HOUR_MS
-    while hour <= end_ms:
-        for minute in nodes:
-            node_ts = hour + minute * BAR_MS
-            if node_ts < start_ms or node_ts > end_ms:
-                continue
-            t15 = (node_ts // TF15_MS) * TF15_MS
-            src_start = t15 - 2 * TF15_MS
-            src_end = t15
-            src = [
-                b
-                for b in all_bars
-                if src_start <= int(b["ts_ms"]) < src_end
+
+    bar_by_ts = {int(b["ts_ms"]): b for b in all_bars}
+    groups: dict[int, list] = {}  # key = 参考区间起点（15m 桶对齐）
+
+    # 遍历所有可能触发重力的 zone
+    # 遍历粒度 = 每个 zone 起始时刻
+    cur_hour = start_ms - (start_ms % HOUR_MS)
+    while cur_hour < end_ms + HOUR_MS:
+        for zone_min in ZONE_STARTS:
+            zone_start = cur_hour + zone_min * BAR_MS
+            if zone_start >= end_ms:
+                break
+            # 下一个整点结束 zone
+            zone_hour_end = cur_hour + HOUR_MS
+            # zone 内生效到哪个 15m 边界？对齐 calc_gravity_buff 的 end_ms 逻辑
+            # end_ms = min(next_15m_boundary_of_zone_start, zone_hour_end)
+            next_15m = ((zone_start // TF15_MS) + 1) * TF15_MS
+            # 如果 zone 起始本身就在 15m 边界（比如 min 30 就是 30min = 15m 边界），
+            # 那生效窗口就是 zone_start → next_15m
+            effective_end = min(next_15m, zone_hour_end)
+
+            # zone 内所有 bar（从 zone_start 到 effective_end，不含 end）
+            zone_bars = [
+                b for b in all_bars
+                if zone_start <= int(b["ts_ms"]) < effective_end
             ]
-            if len(src) != 30 or not all(good_bar(b) for b in src):
+            if not zone_bars:
                 continue
-            up = max(float(b["high"]) for b in src)
-            low = min(float(b["low"]) for b in src)
-            if not up > low:
-                continue
-            sig_ts, sig_side = 0, 0
-            scan = [
-                b
-                for b in all_bars
-                if node_ts <= int(b["ts_ms"]) < node_ts + TF15_MS
-                and int(b["ts_ms"]) + BAR_MS <= end_ms
+
+            # 找"参考区间"：zone_start 时刻往前数 30 根已收盘 1m
+            # calc_gravity_buff 里是 candles[len-30:]，即最后两根已收盘 15m
+            # 所以参考区间 = zone_start 往前 30*60s = 30 根已收盘 1m
+            # 但 zone_start 本身是整点或半点，那之前正好是 2 根完整 15m
+            ref_start = zone_start - REF_BARS * BAR_MS  # zone_start - 30min
+            ref_end = zone_start  # 已收盘，不含 zone_start 那根（还没收盘）
+            ref_bars = [
+                b for b in all_bars
+                if ref_start <= int(b["ts_ms"]) < ref_end
             ]
-            for bar in scan:
+            # 必须正好 30 根，全 good（这也是 Rust block_candles 的校验）
+            if len(ref_bars) != REF_BARS or not all(good_bar(b) for b in ref_bars):
+                continue
+
+            up = max(float(b["high"]) for b in ref_bars)
+            low = min(float(b["low"]) for b in ref_bars)
+            if not (up > low):
+                continue
+
+            # 扫描 zone 内每根 bar，看 close 是否突破区间
+            trigger_ts, trigger_side = 0, 0
+            for bar in zone_bars:
                 if not good_bar(bar):
-                    sig_ts, sig_side = 0, 0
+                    trigger_ts, trigger_side = 0, 0
                     break
-                long_hit = float(bar["high"]) > up
-                short_hit = float(bar["low"]) < low
+                close = float(bar["close"])
+                # Rust calc_gravity_buff 用 last().close 和 high_max/low_min 比
+                # 所以突破判定是 close > high 或 close < low（不是 high > high_max）
+                long_hit = close > up
+                short_hit = close < low
+                # 双向同时突破 → 放弃（和 gravity_signal 一致）
                 if long_hit and short_hit:
-                    sig_ts, sig_side = 0, 0
+                    trigger_ts, trigger_side = 0, 0
                     break
                 if long_hit:
-                    sig_ts, sig_side = int(bar["ts_ms"]), 1
+                    trigger_ts, trigger_side = int(bar["ts_ms"]), 1
                     break
                 if short_hit:
-                    sig_ts, sig_side = int(bar["ts_ms"]), -1
+                    trigger_ts, trigger_side = int(bar["ts_ms"]), -1
                     break
-            group = groups.get(t15)
+
+            # 按参考区间起点分桶（同一 15m 桶的 zone 合并成一个组）
+            t15_key = (ref_start // TF15_MS) * TF15_MS
+            group = groups.get(t15_key)
             if group is None:
-                groups[t15] = [src_start, src_end, up, low, [[node_ts, sig_ts, sig_side]]]
+                groups[t15_key] = [ref_start, ref_end, up, low,
+                                   [[zone_start, trigger_ts, trigger_side,
+                                     ZONE_BUFF[zone_min], effective_end]]]
             else:
-                group[4].append([node_ts, sig_ts, sig_side])
-        hour += HOUR_MS
-    return sorted(groups.values(), key=lambda g: g[0])
+                # up/low 可能已存在，更新为合并值（多个 zone 共享同一参考区间）
+                group[2] = max(group[2], up)
+                group[3] = min(group[3], low)
+                group[4].append([zone_start, trigger_ts, trigger_side,
+                                 ZONE_BUFF[zone_min], effective_end])
+
+        cur_hour += HOUR_MS
+
+    # ★ 关键修复：只保留至少有一个 zone 实际触发的 group；没触发就不画
+    triggered = [g for g in groups.values() if any(z[1] != 0 for z in g[4])]
+    return sorted(triggered, key=lambda g: g[0])
 
 
 def aggregate(bars: list[dict], tf_ms: int) -> list[list]:
@@ -817,10 +950,10 @@ td:first-child{text-align:left}
   <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破（BTP1）</span>
   <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿（BTP1）</span>
   <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号（底层永远显示）</span>
-  <span><i class='sq' style='border-color:#22c55e;background:rgba(34,197,94,.10)'></i>BTP2·场景一·多延续（铁底+触fib23.6%）</span>
-  <span><i class='sq' style='border-color:#e11d48;background:rgba(225,29,72,.10)'></i>BTP2·场景二·空衰减→空（超级上涨+破底）</span>
-  <span><i class='sq' style='border-color:#64748b;background:rgba(100,116,139,.10)'></i>BTP2·场景三·空延续（铁顶+触fib78.6%）</span>
-  <span><i class='sq' style='border-color:#0891b2;background:rgba(8,145,178,.10)'></i>BTP2·场景四·多衰减→多（超级下跌+破顶）</span>
+  <span><i class='sq' style='border-color:#22c55e;background:rgba(34,197,94,.10)'></i>BTP2·一·多延续（触 fib78.6% + 回调守 50~61.8）</span>
+  <span><i class='sq' style='border-color:#e11d48;background:rgba(225,29,72,.10)'></i>BTP2·二·多衰竭（前置涨停停 + fib50 破 或 未触 fib78.6）</span>
+  <span><i class='sq' style='border-color:#64748b;background:rgba(100,116,139,.10)'></i>BTP2·三·空延续（触 fib23.6% + 反弹守 38.2~50）</span>
+  <span><i class='sq' style='border-color:#0891b2;background:rgba(8,145,178,.10)'></i>BTP2·四·空衰竭（前置跌停停 + fib78.6 未突破）</span>
   <b>重力节点</b>
   <span><i class='sq' style='border-color:#db2777;background:rgba(219,39,119,.06)'></i>前两根已收盘 15m 合并大箱体</span>
   <b>标记</b>
@@ -844,10 +977,11 @@ __PANELS__
 const DATA=__DATA__;
 const STATE={};
 const TF={'1m':60000,'5m':300000,'15m':900000};
+const KIND_NONE=3;
 const KIND_COLORS=['#0ea5e9','#f59e0b','','#94a3b8','#0d9488','','','','','',
   '#22c55e','#e11d48','#64748b','#0891b2'];
 const KIND_CN=['严格突破','近突破','','无信号','末根破沿','','','','','',
-  '场景一·多延续','场景二·空衰减','场景三·空延续','场景四·多衰减'];
+  '一·多延续','二·多衰竭','三·空延续','四·空衰竭'];
 const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
   btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
@@ -921,71 +1055,92 @@ function render(sym){
   line(parts,L,VB,L+PW,VB,'#e2e8f0');
   line(parts,L,RTOP,L+PW,RTOP,'#e2e8f0');
   line(parts,L,KTOP,L+PW,KTOP,'#e2e8f0');
-  // 重力节点大箱体（节点前两根已收盘 15m 的合并上下沿）
+  // 重力节点 zone 窗口（只画 zone 生效窗口背景条 + 触发箭头，不画参考区间大矩形）
+  // 对齐实盘 calc_gravity_buff：zone-30 (min30-44,buff×1.5) / zone-45 (min45-59,buff×2.0)
+  // 用户明确要求："重力区间是要触发后到结束的区域"，只画 zone 窗口
   if(s.grav){
     for(const g of d.gravity){
-      const srcS=g[0],srcE=g[1],up=g[2],low=g[3],nodes=g[4];
-      if(srcE<ws0||srcS>=we0)continue;
-      const activeEnd=Math.min(Math.max(nodes[nodes.length-1][0]+900000,srcE),we0+900000);
-      const x1=tx(srcS),x2=tx(srcE),x3=tx(activeEnd);
-      parts.push('<rect x="'+x1+'" y="'+y(up)+'" width="'+Math.max(1,x2-x1)+'" height="'+Math.max(1,y(low)-y(up))+'" fill="#db2777" fill-opacity="0.055" stroke="#db2777" stroke-opacity="0.5" stroke-dasharray="5 3" stroke-width="1"/>');
-      line(parts,x1,y(up),x3,y(up),'#db2777',1,'5 3',0.55);
-      line(parts,x1,y(low),x3,y(low),'#db2777',1,'5 3',0.55);
-      if(x2-x1>34)text(parts,x1+3,y(up)-4,'重力 '+nodes.map(n=>fmtTime(n[0])).join('/'),'start','#db2777',9,'600');
+      const up=g[2],low=g[3],nodes=g[4];
       for(const n of nodes){
-        const nt=n[0],st=n[1],side=n[2];
-        if(nt<ws0||nt>=we0)continue;
-        const ax1=tx(nt),ax2=tx(nt+900000);
-        if(ax2>ax1)parts.push('<rect x="'+ax1+'" y="'+TOP+'" width="'+Math.max(1,ax2-ax1)+'" height="'+PH+'" fill="#db2777" fill-opacity="0.03"/>');
-        line(parts,tx(nt),y(up)-3,tx(nt),y(low)+3,'#db2777',1,'2 3',0.45);
-        if(st&&st>=ws0&&st<we0){
-          const xc=tx(st+30000);
-          const tip='重力节点 '+fmtTime(nt)+' · '+(side>0?'向上刺破':'向下刺破')+' '+fmtTime(st);
+        // n = [zone_start, trigger_ts, side, buff_mult, effective_end]
+        const zs=n[0],trig=n[1],side=n[2],buff=n[3],endMs=n[4];
+        if(zs<ws0||endMs>=we0)continue;
+        const ax1=tx(zs),ax2=tx(endMs);
+        // zone 生效窗口背景条（淡粉色，全高）
+        if(ax2>ax1)parts.push('<rect x="'+ax1+'" y="'+TOP+'" width="'+Math.max(1,ax2-ax1)+'" height="'+PH+'" fill="#db2777" fill-opacity="0.05"/>');
+        // zone 起始竖线
+        line(parts,tx(zs),y(up)-3,tx(zs),y(low)+3,'#db2777',1,'2 3',0.45);
+        // zone 标签（buff 倍率，画在 zone 窗口顶部左侧）
+        text(parts,tx(zs)+4,y(TOP)+12,'×'+buff,'start','#db2777',9,'600');
+        // zone 结束竖线
+        line(parts,tx(endMs),y(up)-3,tx(endMs),y(low)+3,'#db2777',1,'2 3',0.3);
+        if(trig&&trig>=ws0&&trig<we0){
+          const xc=tx(trig+30000);
+          const tip='重力 zone '+fmtTime(zs)+'→'+fmtTime(endMs)+' · buff×'+buff+' · '+(side>0?'向上':'向下')+'突破 '+fmtTime(trig);
           if(side>0){parts.push('<g><title>'+tip+'</title><polygon points="'+xc+','+(y(up)-13)+' '+(xc-5)+','+(y(up)-4)+' '+(xc+5)+','+(y(up)-4)+'" fill="#db2777"/></g>')}
           else{parts.push('<g><title>'+tip+'</title><polygon points="'+xc+','+(y(low)+13)+' '+(xc-5)+','+(y(low)+4)+' '+(xc+5)+','+(y(low)+4)+'" fill="#db2777"/></g>')}
         }
       }
     }
   }
-  // 5m 箱体（按类型着色，开仓附近加粗；箱体内横线=该箱体触发的决策）
+  // ====== 第 0 层：5m 箱体底层（所有完整 5m 对齐箱体，永远画，灰色细边框 fill none，不受任何策略开关影响）======
+  // 只遍历底层条目（kind=KIND_NONE），避免叠加标记条目重复画边框
+  for(const bx of d.boxes){
+    const bs=bx[0],be=bx[1],up=bx[2],low=bx[3],kind=bx[4];
+    if(kind!==KIND_NONE)continue;
+    if(be<ws0||bs>=we0)continue;
+    const x1=tx(bs),x2=tx(be);
+    parts.push('<rect x="'+x1+'" y="'+y(up)+'" width="'+Math.max(1,x2-x1)+'" height="'+Math.max(1,y(low)-y(up))+'" fill="none" stroke="#94a3b8" stroke-opacity="0.45" stroke-dasharray="3 3" stroke-width="0.75"/>');
+  }
+
+  // ====== 第 0.5 层：斐波那契工具层（勾了 s.fib 就画，基于底层所有 5m 箱体的 up/low，独立于策略开关）======
   const FIB_RATIOS=[0.236,0.382,0.5,0.618,0.786];
   const FIB_COLORS=['#94a3b8','#64748b','#475569','#334155','#94a3b8'];
+  if(s.fib){
+    for(const bx of d.boxes){
+      // 取底层 5m 箱体（我们用 ts+be 匹配，或直接遍历所有条目——因为斐波那契是工具，应该基于所有完整箱体）
+      // 简化：遍历 boxes 里的条目，只画一次（底层那 292 个条目）
+      const bs=bx[0],be=bx[1],up=bx[2],low=bx[3],kind=bx[4];
+      // 只在底层条目上画（避免叠加层重复画）——底层条目的 kind=KIND_NONE
+      if(kind!==KIND_NONE)continue;
+      if(be<ws0||bs>=we0)continue;
+      const xF1=Math.max(L,tx(bs)),xF2=Math.min(L+PW,tx(be));
+      if(xF2<=xF1)continue;
+      for(let fi=0;fi<FIB_RATIOS.length;fi++){
+        const r=FIB_RATIOS[fi],fy=low+(up-low)*r;
+        if(fy<=low||fy>=up)continue;
+        const fyPix=y(fy);
+        if(fyPix<TOP+4||fyPix>VB-4)continue;
+        line(parts,xF1,fyPix,xF2,fyPix,FIB_COLORS[fi],0.9,'2 4',0.55);
+        if(xF2-xF1>60){text(parts,xF2-2,fyPix-2,(r*100).toFixed(1)+'%','end','#94a3b8',8)}
+      }
+    }
+  }
+
+  // ====== 第 1 层：策略叠加标记 ======
   for(const bx of d.boxes){
     const [bs,be,up,low,kind,ext,hot,lab,dcol]=bx;
-    // 过滤：kind=3 底层永远画；kind 0/1/4 绑 s.btp1；kind 10-13 绑 s.btp2
-    if(!(kind===3?true:
-         (kind===0||kind===1||kind===4)?s.btp1&&s.show[kind]:
-         kind>=10&&kind<=13?s.btp2&&s.show[kind]:false))continue;
+    // 底层条目 (kind=KIND_NONE) 跳过；这里只处理叠加标记（BTP1 kind 0/1/3/4 + BTP2 kind 10-13）
+    if(kind===KIND_NONE)continue;
+    // 过滤：BTP1 开关 + 子 chip（含 kind=3 "无信号"）、BTP2 开关 + 子 chip
+    if(!((kind===0||kind===1||kind===3||kind===4) && s.btp1 && s.show[kind]
+      || (kind>=10&&kind<=13) && s.btp2 && s.show[kind]))continue;
     if(be<ws0||bs>=we0)continue;
-    const col=KIND_COLORS[kind],x1=tx(bs),x2=tx(be),x3=tx(ext);
+    const col=KIND_COLORS[kind],x1=tx(bs),x2=tx(be);
     const label=lab||KIND_CN[kind],dc=dcol||col;
     const amp=up-low;
     const ampPct=(low>0?amp/low*100:0);
-    const op=hot?0.9:0.42,w=hot?1.5:0.85,fillOp=hot?0.10:0.035;
+    const isBtp2=kind>=10;
+    const isNone=kind===KIND_NONE;
+    const op=hot?0.95:(isBtp2?0.8:0.7),w=hot?1.8:(isBtp2?1.4:1.2);
+    const fillOp=hot?0.14:(isBtp2?0.10:0.06);
     parts.push('<rect x="'+x1+'" y="'+y(up)+'" width="'+Math.max(1,x2-x1)+'" height="'+Math.max(1,y(low)-y(up))+'" fill="'+col+'" fill-opacity="'+fillOp+'" stroke="'+col+'" stroke-opacity="'+op+'" stroke-dasharray="3 3" stroke-width="'+w+'"/>');
-    // 不再画 box up/low 沿的延长虚线（原 x1→x3，用户反馈"不成箱体的延长虚线"影响观感）
-    // 振幅标签：画在 box 上沿右侧
     const xAmp=x2+4,yAmp=y(up)-3;
     if(xAmp+80<L+PW){
       const ampTxt='h='+amp.toFixed(2)+' ('+ampPct.toFixed(2)+'%)';
       parts.push('<text x="'+xAmp+'" y="'+yAmp+'" font-size="8.5" font-weight="600" fill="'+col+'" opacity="'+Math.max(0.55,op)+'" stroke="#fff" stroke-width="2" paint-order="stroke">'+ampTxt+'</text>');
     }
-    // 斐波那契回撤线（只画 box 内部 x1→x2，不延伸到 ext）
-    if(s.fib){
-      const xF1=Math.max(L,x1),xF2=Math.min(L+PW,x2);
-      if(xF2>xF1){
-        for(let fi=0;fi<FIB_RATIOS.length;fi++){
-          const r=FIB_RATIOS[fi],fy=low+(up-low)*r;
-          if(fy<=low||fy>=up)continue;
-          const fyPix=y(fy);
-          if(fyPix<TOP+4||fyPix>VB-4)continue;
-          line(parts,xF1,fyPix,xF2,fyPix,FIB_COLORS[fi],0.9,'2 4',0.55);
-          if(xF2-xF1>60){text(parts,xF2-2,fyPix-2,(r*100).toFixed(1)+'%','end','#94a3b8',8)}
-        }
-      }
-    }
     const ym=(y(up)+y(low))/2;
-    // 箱体内不再画通用决策横线；横线只保留真实开仓委托价（由 links/fills 绘制）。
     if(x2-x1>44){
       const shortLab=label.indexOf(' → ')>=0?label.split(' → ')[1]:label;
       if(x2-x1>shortLab.length*9.5){
@@ -1107,7 +1262,7 @@ function init(sym){
     // show 数组索引 0..13 对应箱体 kind：
     //   [0严格突破, 1近突破, 3无信号, 4末根破沿, 10-13 BTP2 四种场景]
     //   2/5/6/7/8/9 已废弃，对应位置置空
-    show:[true,true,false,false,true,false,false,false,false,false,true,true,true,true]};
+    show:[true,true,false,true,true,false,false,false,false,false,true,true,true,true]};
   const svg=document.getElementById('svg-'+sym),tip=document.getElementById('tip-'+sym);
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
     const px=(e.clientX-r.left)/r.width*W;if(px<L||px>L+PW)return;
@@ -1153,20 +1308,30 @@ function init(sym){
     const s=STATE[sym];s.center+=(+btn.dataset.pan)*s.winMs;render(sym);}));
   panel.querySelectorAll('[data-kind]').forEach(btn=>btn.addEventListener('click',()=>{
     const k=+btn.dataset.kind,s=STATE[sym];
-    // 子组按钮：必须父组开着才能响应；否则提示一下
+    // 子组按钮：必须父组开着才能响应
     const pKey=btn.dataset.parent;
-    if(pKey==='btp1'&&!s.btp1)return;
+    if((pKey==='btp1'&&!s.btp1)||(pKey==='btp2'&&!s.btp2))return;
     s.show[k]=!s.show[k];
     btn.classList.toggle('on',s.show[k]);render(sym);}));
-  // 主组 checkbox 联动（勾/关 → 子组级联显影）
+  // 主组 checkbox 联动（勾/关 → 子组级联显影 + 子按钮 .on 同步）
   panel.querySelectorAll('input[data-parent]').forEach(cb=>cb.addEventListener('change',()=>{
     const pKey=cb.dataset.parent,s=STATE[sym];
     const newVal=cb.checked;
     if(pKey==='btp1'){
       s.btp1=newVal;
       panel.querySelectorAll('[data-parent="btp1"][data-kind]').forEach(b=>{
-        // 子组按钮的 on 状态由 s.btp1 控制
-        b.style.opacity=newVal?'':'0.3';
+        // 父关 → 子按钮强制变灰 (.on 移除 + opacity 0.3)
+        // 父开 → 恢复子按钮自己的 s.show[k] 状态
+        const k=parseInt(b.dataset.kind,10);
+        if(!newVal){b.classList.remove('on');b.style.opacity='0.3'}
+        else{b.classList.toggle('on',s.show[k]);b.style.opacity=''}
+      });
+    }else if(pKey==='btp2'){
+      s.btp2=newVal;
+      panel.querySelectorAll('[data-parent="btp2"][data-kind]').forEach(b=>{
+        const k=parseInt(b.dataset.kind,10);
+        if(!newVal){b.classList.remove('on');b.style.opacity='0.3'}
+        else{b.classList.toggle('on',s.show[k]);b.style.opacity=''}
       });
     }else if(pKey==='grav'){
       s.grav=newVal;
@@ -1229,12 +1394,13 @@ def build_panels(data: dict, result: dict) -> str:
     <button class='chip on' data-kind='0' data-parent='btp1'><i style='background:#0ea5e9'></i>严格突破</button>
     <button class='chip on' data-kind='1' data-parent='btp1'><i style='background:#f59e0b'></i>近突破</button>
     <button class='chip on' data-kind='4' data-parent='btp1'><i style='background:#0d9488'></i>末根破沿</button>
+    <button class='chip' data-kind='3' data-parent='btp1'><i style='background:#94a3b8'></i>无信号</button>
     <span class='sep'></span>
     <span class='lbl'>BTP2 入场场景 <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label></span>
     <button class='chip on' data-kind='10' data-parent='btp2'><i style='background:#22c55e'></i>一·多延续</button>
-    <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·空衰减</button>
+    <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·多衰竭</button>
     <button class='chip on' data-kind='12' data-parent='btp2'><i style='background:#64748b'></i>三·空延续</button>
-    <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·多衰减</button>
+    <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·空衰竭</button>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='grav' checked><b>重力节点</b></label>
     <span class='sep'></span>

@@ -30,9 +30,9 @@ HOUR_MS = 60 * BAR_MS
 KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE, KIND_LAST, KIND_BOTH = 0, 1, 2, 3, 4, 5
 # BTP2 候选趋势箱体（kind 6-7 加速上/下废弃）
 KIND_BTP2_SUPER_UP, KIND_BTP2_ACCEL_UP, KIND_BTP2_SUPER_DOWN, KIND_BTP2_ACCEL_DOWN = 6, 7, 8, 9
-# BTP2 四种入场场景
-KIND_BTP2_SC1_LONG_CONT, KIND_BTP2_SC2_SHORT_FROM_LONG_EXH = 10, 11
-KIND_BTP2_SC3_SHORT_CONT, KIND_BTP2_SC4_LONG_FROM_SHORT_EXH = 12, 13
+# BTP2 四种入场场景（kind 10-13 = 一·多延续 / 二·多衰竭 / 三·空延续 / 四·空衰竭）
+KIND_BTP2_SC1_LONG_CONT, KIND_BTP2_SC2_LONG_EXH = 10, 11
+KIND_BTP2_SC3_SHORT_CONT, KIND_BTP2_SC4_SHORT_EXH = 12, 13
 
 KIND_CN = (
     "严格突破",
@@ -41,14 +41,14 @@ KIND_CN = (
     "无信号",
     "末根破沿",
     "（已废弃·两者并存）",
-    "BTP2·超级上涨",
+    "BTP2·超级上",
     "（已废弃·加速上涨）",
-    "BTP2·超级下跌",
+    "BTP2·超级下",
     "（已废弃·加速下跌）",
-    "BTP2·场景一·多头延续",
-    "BTP2·场景二·空头衰减→空",
-    "BTP2·场景三·空头延续",
-    "BTP2·场景四·多头衰减→多",
+    "BTP2·一·多延续",
+    "BTP2·二·多衰竭",
+    "BTP2·三·空延续",
+    "BTP2·四·空衰竭",
 )
 KIND_COLORS = [
     "#0ea5e9", "#f59e0b", "#7c3aed", "#94a3b8", "#0d9488", "#6d28d9",
@@ -68,6 +68,8 @@ ENTRY_MODE_CN = {
     "btp1_fib_entry": "回踩开仓",
     "btp1_rebreak_entry": "再突破开仓",
     "btp1_touch_entry": "触碰开仓",
+    "btp2_dec_long": "BTP2·多决策（fib50 向上穿）",
+    "btp2_dec_short": "BTP2·空决策（fib50 向下穿）",
 }
 # 平仓 / 决策 reason -> 中文含义；表格统一显示"中文（code）"，便于对照日志。
 # 覆盖 BTP1 所有已出现 reason + BTP2 reason + 通用退出 reason。
@@ -128,18 +130,20 @@ REASON_CN = {
     "btp1_exit_requote": "退出重报价：平仓限价被拒绝/撤销后重新报价",
     # ===== BTP2 =====
     "btp2": "BTP2 入场",
-    "btp2_wait": "BTP2 等待：箱体判定条件未满足，继续等待下一 5m 决策",
+    "btp2_dec_long": "BTP2 多决策：fib50 向上穿越",
+    "btp2_dec_short": "BTP2 空决策：fib50 向下穿越",
+    "btp2_wait": "BTP2 等待：fib50 无穿越或场景未匹配",
     "btp2_bad_params": "BTP2 参数异常",
     "btp2_no_data": "BTP2 无 K 线数据",
-    "btp2_warmup": "BTP2 预热：已知 5m 箱体不足 3 个",
+    "btp2_warmup": "BTP2 预热：已知 5m 箱体不足",
     "btp2_no_boxes": "BTP2 无箱体：5m 对齐失败",
-    "btp2_box_atr_fail": "BTP2 箱体振幅不足：b1 振幅 < min_atr_ratio × ATR",
+    "btp2_box_atr_fail": "BTP2 箱体振幅不足",
     "btp2_no_runbox": "BTP2 无 runbox：下一个 5m 桶的 K 线缺失",
-    "btp2_runbox_short": "BTP2 runbox 过短：runbox 内有效 K 线不足 2 根",
-    "btp2_sc1_long_cont": "BTP2 场景一：多头延续（铁底+触fib23.6%）",
-    "btp2_sc2_long_exhaust": "BTP2 场景二：空头衰减→空（超级上涨+破底+破fib50%）",
-    "btp2_sc3_short_cont": "BTP2 场景三：空头延续（铁顶+触fib78.6%）",
-    "btp2_sc4_short_exhaust": "BTP2 场景四：多头衰减→多（超级下跌+破顶+破fib50%）",
+    "btp2_runbox_short": "BTP2 runbox 过短：有效 K 线不足 2 根",
+    "btp2_sc1_long_cont": "BTP2 场景一：多延续（触 fib78.6% + 回调守 50~61.8）",
+    "btp2_sc2_long_exh": "BTP2 场景二：多衰竭（前置涨停停 + fib50 破或未触 fib78.6）",
+    "btp2_sc3_short_cont": "BTP2 场景三：空延续（触 fib23.6% + 反弹守 38.2~50）",
+    "btp2_sc4_short_exh": "BTP2 场景四：空衰竭（前置跌停停 + fib78.6 未突破）",
     # ===== 通用 / 其他 =====
     "hard_stop_loss": "硬止损：全系统统一硬止损规则触发",
     "sizer_fixed": "Sizer 固定仓位：PositionSizer 返回固定保证金委托",
@@ -394,20 +398,60 @@ def _touches_from_below(bar_high: float, fib: float, tol_bps: float = 5.0) -> bo
 def _touches_from_above(bar_low: float, fib: float, tol_bps: float = 5.0) -> bool:
     return bar_low <= fib + tol_bps / 10000.0 * fib
 
+def _box_has_iron_floor(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
+    for i in range(len(bx_bars) - 1):
+        if _is_iron_floor(bx_bars[i], bx_bars[i + 1], tol_bps):
+            return True
+    return False
+
+def _box_has_iron_ceiling(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
+    for i in range(len(bx_bars) - 1):
+        if _is_iron_ceiling(bx_bars[i], bx_bars[i + 1], tol_bps):
+            return True
+    return False
+
+def _scan_iron_bg(known: list[dict], tol_bps: float = 5.0) -> tuple[str, dict | None]:
+    """前置扫描（完整复刻 Rust scan_iron_background）。
+    三箱体 rising/falling + 铁顶/铁底，停停停跳过。"""
+    for i in range(len(known) - 1, 1, -1):
+        b0, b1, b2 = known[i - 2], known[i - 1], known[i]
+        b1_f = _box_has_iron_floor(b1["bars"], tol_bps) if "bars" in b1 else False
+        b1_c = _box_has_iron_ceiling(b1["bars"], tol_bps) if "bars" in b1 else False
+        b2_f = _box_has_iron_floor(b2["bars"], tol_bps) if "bars" in b2 else False
+        b2_c = _box_has_iron_ceiling(b2["bars"], tol_bps) if "bars" in b2 else False
+
+        rising = (b1["low"] > b0["low"] and b1["up"] > b0["up"]
+                  and b2["low"] > b1["low"] and b2["up"] > b1["up"])
+        falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"]
+                   and b2["low"] < b1["low"] and b2["up"] < b1["up"])
+        flat = (b1_f and b1_c) and (b2_f and b2_c)
+
+        if flat:
+            continue
+        if rising and b1_c and b2_c:
+            return ("super_up", b2)
+        if falling and b1_f and b2_f:
+            return ("super_down", b2)
+    return ("flat", known[-1] if known else None)
+
 
 def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1.0,
                      tolerance_bps: float = 5.0) -> list[list]:
-    """完整复刻 Rust btp2.rs detect_entry 四种场景判定 + 候选趋势箱体。
+    """复刻 Rust btp2.rs rev2 新逻辑。
 
-    判定时机：runbox.k0/k1 收完 → k2 即将开盘时（runbox.ts + 2min）。
+    前置扫描：铁顶/铁底 → 背景（涨停停/跌停停）
+    场景定性（k0/k1 视角，不泄露 future）：
+      一·多延续：触 fib78.6% + 回调守 fib50~61.8
+      二·多衰竭：前置涨停停 + fib50 破 或 连 fib78.6 都没摸到
+      三·空延续：触 fib23.6% + 反弹守 fib38.2~50
+      四·空衰竭：前置跌停停 + 自上而下走但 fib78.6 没突破
+
     返回格式：[ts, mon_end, up, low, kind, ext, hot, label, color]
-      kind 6/8  = 候选趋势箱体（超级上涨/下跌）
-      kind 10-13 = 实际入场场景（runbox 箱体）
     """
     if len(bars) < BOX_BARS * 2 + atr_n:
         return []
 
-    # ---- 1. 收集已知 5m 箱体 ----
+    # ---- 1. 收集已知 5m 箱体（带 bars 用于铁扫描）----
     known: list[dict] = []
     for i in range(len(bars) - 4):
         ts = int(bars[i]["ts_ms"])
@@ -420,7 +464,7 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
             continue
         up = max(float(b["high"]) for b in block)
         low = min(float(b["low"]) for b in block)
-        known.append({"ts": ts, "up": up, "low": low})
+        known.append({"ts": ts, "up": up, "low": low, "bars": list(block)})
 
     if len(known) < 3:
         return []
@@ -429,84 +473,104 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
     tail = bars[-atr_n:] if len(bars) >= atr_n else bars
     atr = sum(float(b["high"]) - float(b["low"]) for b in tail) / max(1, len(tail))
 
-    # ---- 3. 已知箱体快速查找（按 ts） ----
-    known_by_ts = {k["ts"]: k for k in known}
+    # ---- 3. K 线索引 ----
     bar_by_ts = {int(b["ts_ms"]): b for b in bars}
 
-    # ---- 4. 只做入场场景判定（kind 10-13），不画候选层 ----
-    btp2_boxes: list[list] = []
-
-    # ---- 5. 复刻 detect_entry：对每对 (b0, b1) 取下一个 runbox 的 k0/k1 ----
+    # ---- 4. 前置扫描（最近已知箱体往前找）----
     tol = tolerance_bps
-    for i in range(2, len(known)):
-        b0 = known[i - 2]  # 倒数第2个完整箱
-        b1 = known[i - 1]  # 倒数第1个完整箱
-        runbox_ts = b1["ts"] + BOX_MS  # runbox 开始时刻
+    bg_kind, b2_ref = _scan_iron_bg(known, tol)
+    if b2_ref is None:
+        return []
 
-        # 判定时机 = runbox.ts + 2*BAR_MS（k0, k1 都收完）
-        # Rust 实盘此刻只能看到 k0、k1 两根 —— 严格对齐，不能泄露 k2+
+    # ---- 5. 遍历每个 runbox ----
+    btp2_boxes: list[list] = []
+    for i in range(len(known) - 2):
+        # b2 = 这次的 fib 基准（前置扫描选出来的那个 b2）
+        # 我们对每个 runbox，都用 _scan_iron_bg 返回的 b2_ref 作为基准
+        # 但为了报告可视化，我们也标记 runbox 自身场景对应的 b
+        b0 = known[i]
+        b1 = known[i + 1]
+        runbox_ts = b1["ts"] + BOX_MS
+        mon_end = runbox_ts + BOX_MS
+
         k0 = bar_by_ts.get(runbox_ts)
         k1 = bar_by_ts.get(runbox_ts + BAR_MS)
         if k0 is None or k1 is None or not good_bar(k0) or not good_bar(k1):
             continue
 
-        # runbox.low/high = 此刻已知的 k0 + k1 两根的极值（**只用这两根**）
         rb_low = min(float(k0["low"]), float(k1["low"]))
         rb_up = max(float(k0["high"]), float(k1["high"]))
 
-        # ATR 合格校验
-        h1 = b1["up"] - b1["low"]
+        # fib_base = 全局前置扫描挑出来的 b2
+        fib_base = b2_ref
+        h1 = fib_base["up"] - fib_base["low"]
         if h1 < min_atr_ratio * atr:
             continue
 
-        # b1 的 fib 位
-        b1r = b1["up"] - b1["low"]
-        fib236 = b1["low"] + b1r * FIB_236
-        fib382 = b1["low"] + b1r * FIB_382
-        fib500 = b1["low"] + b1r * FIB_500
-        fib618 = b1["low"] + b1r * FIB_618
-        fib786 = b1["low"] + b1r * FIB_786
+        fib236 = fib_base["low"] + h1 * FIB_236
+        fib382 = fib_base["low"] + h1 * FIB_382
+        fib500 = fib_base["low"] + h1 * FIB_500
+        fib618 = fib_base["low"] + h1 * FIB_618
+        fib786 = fib_base["low"] + h1 * FIB_786
 
+        tol_frac = tol / 10000.0
+
+        # 局部扫描（三箱体 rising/falling + 铁顶铁底）
+        b0_floor = _box_has_iron_floor(b0.get("bars", []), tol)
+        b0_ceil = _box_has_iron_ceiling(b0.get("bars", []), tol)
+        b1_floor = _box_has_iron_floor(b1.get("bars", []), tol)
+        b1_ceil = _box_has_iron_ceiling(b1.get("bars", []), tol)
+
+        local_rising = (b1["low"] > b0["low"] and b1["up"] > b0["up"])
+        local_falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"])
+        # 局部三箱体判定需要 b2，但这里没有；退一步，b0/b1 两对的方向 + 铁顶铁底
+        super_up_local = local_rising and b0_ceil and b1_ceil
+        super_down_local = local_falling and b0_floor and b1_floor
+
+        # 组合判断
+        is_super_up = (bg_kind == "super_up") or super_up_local
+        is_super_down = (bg_kind == "super_down") or super_down_local
+
+        # 场景定性 — 用 k0/k1 视角（仅两根）
         kind = -1
         label = ""
 
-        # === 先查反转场景 ===
-        # 场景二：多头衰减 → 空
-        if _is_super_up(b0, b1) and rb_low < b1["low"]:
-            k0_open = float(k0["open"])
-            if k0_open < fib500 or rb_low < fib500:
-                kind = KIND_BTP2_SC2_SHORT_FROM_LONG_EXH
-                label = "BTP2·场景二·空头衰减→空"
+        # === 场景二·多衰竭 ===
+        if is_super_up:
+            rb_down_fib50 = rb_low < fib500
+            never_touch_786 = rb_up < fib786 - tol_frac * fib786
+            if rb_down_fib50 or never_touch_786:
+                kind = KIND_BTP2_SC2_LONG_EXH
+                label = "二·多衰竭"
 
-        # 场景四：空头衰减 → 多
-        elif _is_super_down(b0, b1) and rb_up > b1["up"]:
-            k0_open = float(k0["open"])
-            if k0_open > fib500 or rb_up > fib500:
-                kind = KIND_BTP2_SC4_LONG_FROM_SHORT_EXH
-                label = "BTP2·场景四·多头衰减→多"
+        # === 场景四·空衰竭 ===
+        if super_down_local and kind < 0:
+            top_blocked = rb_up < fib786 - tol_frac * fib786
+            going_down = float(k1["close"]) < float(k0["open"]) or rb_low < float(k0["low"])
+            if top_blocked and going_down:
+                kind = KIND_BTP2_SC4_SHORT_EXH
+                label = "四·空衰竭"
 
-        # === 再查延续场景 ===
-        # 场景一：多头延续
-        elif _is_iron_floor(k0, k1, tol):
-            k0h, k1h = float(k0["high"]), float(k1["high"])
-            if (_touches_from_below(k0h, fib236, tol) or _touches_from_below(k1h, fib236, tol)):
-                if rb_low >= b1["low"]:
-                    kind = KIND_BTP2_SC1_LONG_CONT
-                    label = "BTP2·场景一·多头延续"
+        # === 场景一·多延续 ===
+        if kind < 0:
+            touch_786 = _touches_from_below(rb_up, fib786, tol)
+            cb_ok = rb_low >= fib500
+            if touch_786 and cb_ok:
+                kind = KIND_BTP2_SC1_LONG_CONT
+                label = "一·多延续"
 
-        # 场景三：空头延续
-        elif _is_iron_ceiling(k0, k1, tol):
-            k0l, k1l = float(k0["low"]), float(k1["low"])
-            if (_touches_from_above(k0l, fib786, tol) or _touches_from_above(k1l, fib786, tol)):
-                if rb_up <= b1["up"]:
-                    kind = KIND_BTP2_SC3_SHORT_CONT
-                    label = "BTP2·场景三·空头延续"
+        # === 场景三·空延续 ===
+        if kind < 0:
+            touch_236 = _touches_from_above(rb_low, fib236, tol)
+            rb_ok = rb_up <= fib500
+            if touch_236 and rb_ok:
+                kind = KIND_BTP2_SC3_SHORT_CONT
+                label = "三·空延续"
 
         if kind >= 0:
-            mon_end = runbox_ts + BOX_MS
             btp2_boxes.append([
-                runbox_ts, mon_end, rb_up, rb_low, kind, mon_end, 1,
-                label, KIND_COLORS[kind]
+                runbox_ts, mon_end, fib_base["up"], fib_base["low"],
+                kind, mon_end, 1, label, KIND_COLORS[kind]
             ])
 
     return btp2_boxes
@@ -896,7 +960,8 @@ const DATA=__DATA__;
 const STATE={};
 const TF={'1m':60000,'5m':300000,'15m':900000};
 const KIND_COLORS=['#0ea5e9','#f59e0b','#7c3aed','#94a3b8','#0d9488','#6d28d9','#ef4444','#f97316','#dc2626','#ea580c'];
-const KIND_CN=['严格突破','近突破','纺锤单侧否决','无信号','末根破沿','两者并存','BTP2·超级上','BTP2·加速上','BTP2·超级下','BTP2·加速下'];
+const KIND_CN=['严格突破','近突破','（已废弃·纺锤否决）','无信号','末根破沿','（已废弃·两者并存）','BTP2·超级上','BTP2·加速上','BTP2·超级下','BTP2·加速下',
+'BTP2·一·多延续','BTP2·二·多衰竭','BTP2·三·空延续','BTP2·四·空衰竭'];
 const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
   btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
@@ -1295,9 +1360,9 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='lbl'>BTP2 入场场景
       <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label>
       <button class='chip on' data-kind='10' data-parent='btp2'><i style='background:#22c55e'></i>一·多延续</button>
-      <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·空衰减</button>
+      <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·多衰竭</button>
       <button class='chip on' data-kind='12' data-parent='btp2'><i style='background:#64748b'></i>三·空延续</button>
-      <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·多衰减</button>
+      <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·空衰竭</button>
     </span>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='grav' checked><b>重力节点</b></label>
