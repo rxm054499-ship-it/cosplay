@@ -30,9 +30,10 @@ HOUR_MS = 60 * BAR_MS
 KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE, KIND_LAST, KIND_BOTH = 0, 1, 2, 3, 4, 5
 # BTP2 候选趋势箱体（kind 6-7 加速上/下废弃）
 KIND_BTP2_SUPER_UP, KIND_BTP2_ACCEL_UP, KIND_BTP2_SUPER_DOWN, KIND_BTP2_ACCEL_DOWN = 6, 7, 8, 9
-# BTP2 四种入场场景（kind 10-13 = 一·多延续 / 二·多衰竭 / 三·空延续 / 四·空衰竭）
+# BTP2 入场场景（kind 10-14 = 一·多延续 / 二·多衰竭 / 三·空延续 / 四·空衰竭 / 五·坍缩箱体）
 KIND_BTP2_SC1_LONG_CONT, KIND_BTP2_SC2_LONG_EXH = 10, 11
 KIND_BTP2_SC3_SHORT_CONT, KIND_BTP2_SC4_SHORT_EXH = 12, 13
+KIND_BTP2_SC5_COLLAPSE = 14
 
 KIND_CN = (
     "严格突破",
@@ -53,13 +54,13 @@ KIND_CN = (
 KIND_COLORS = [
     "#0ea5e9", "#f59e0b", "#7c3aed", "#94a3b8", "#0d9488", "#6d28d9",
     "#ef4444", "#f97316", "#dc2626", "#ea580c",
-    "#22c55e", "#e11d48", "#64748b", "#0891b2",
+    "#22c55e", "#e11d48", "#64748b", "#0891b2", "#a855f7",
 ]
 # kind 分组（前端过滤）— 2/5/6/7/8/9 已废弃/不绘制
 KIND_GROUP = {
     "btp1":      [0, 1, 4],
     "none":      [3],
-    "btp2":      [10, 11, 12, 13],  # 四种入场场景
+    "btp2":      [10, 11, 12, 13, 14],  # 五种入场场景
 }
 # 开仓委托 reason -> 报告里的入场方式
 ENTRY_MODE_CN = {
@@ -410,11 +411,22 @@ def _box_has_iron_ceiling(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
             return True
     return False
 
-def _scan_iron_bg(known: list[dict], tol_bps: float = 5.0) -> tuple[str, dict | None]:
-    """前置扫描（完整复刻 Rust scan_iron_background）。
-    三箱体 rising/falling + 铁顶/铁底，停停停跳过。"""
-    for i in range(len(known) - 1, 1, -1):
-        b0, b1, b2 = known[i - 2], known[i - 1], known[i]
+def _scan_iron_bg(known: list[dict], tol_bps: float = 5.0, max_boxes: int = 5) -> tuple[str, dict | None, dict | None]:
+    """前置扫描（完整复刻 Rust scan_iron_background rev4）。
+
+    FIFO 排出：只看最近 max_boxes 个已知箱体，从最旧三元组往最新扫，
+    每步排出最旧箱体，保留最近一次命中。
+    命中优先级：collapse → super_up → super_down → bull_cont → bear_cont
+    返回 (kind, b1, b2)。
+    """
+    if not known:
+        return ("flat", None, None)
+
+    window = known[-max_boxes:]
+    hit: tuple[str, dict, dict] | None = None
+
+    for i in range(2, len(window)):
+        b0, b1, b2 = window[i - 2], window[i - 1], window[i]
         b1_f = _box_has_iron_floor(b1["bars"], tol_bps) if "bars" in b1 else False
         b1_c = _box_has_iron_ceiling(b1["bars"], tol_bps) if "bars" in b1 else False
         b2_f = _box_has_iron_floor(b2["bars"], tol_bps) if "bars" in b2 else False
@@ -424,15 +436,25 @@ def _scan_iron_bg(known: list[dict], tol_bps: float = 5.0) -> tuple[str, dict | 
                   and b2["low"] > b1["low"] and b2["up"] > b1["up"])
         falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"]
                    and b2["low"] < b1["low"] and b2["up"] < b1["up"])
-        flat = (b1_f and b1_c) and (b2_f and b2_c)
 
-        if flat:
-            continue
-        if rising and b1_c and b2_c:
-            return ("super_up", b2)
-        if falling and b1_f and b2_f:
-            return ("super_down", b2)
-    return ("flat", known[-1] if known else None)
+        collapse = (b1_c and b1_f and b2_c and b2_f
+                    and abs(b1["up"] - b2["up"]) <= tol_bps / 10000.0 * max(b1["up"], b2["up"])
+                    and abs(b1["low"] - b2["low"]) <= tol_bps / 10000.0 * max(b1["low"], b2["low"]))
+
+        if collapse:
+            hit = ("collapse", b1, b2)
+        elif rising and b1_c and b2_c:
+            hit = ("super_up", b1, b2)
+        elif falling and b1_f and b2_f:
+            hit = ("super_down", b1, b2)
+        elif b1_f and b1["up"] > b0["up"] and b2["up"] >= b1["up"]:
+            hit = ("bull_cont", b1, b2)
+        elif b1_c and b1["low"] < b0["low"] and b2["low"] <= b1["low"]:
+            hit = ("bear_cont", b1, b2)
+
+    if hit is not None:
+        return hit
+    return ("flat", known[-2] if len(known) >= 2 else None, known[-1])
 
 
 def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1.0,
@@ -476,9 +498,9 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
     # ---- 3. K 线索引 ----
     bar_by_ts = {int(b["ts_ms"]): b for b in bars}
 
-    # ---- 4. 前置扫描（最近已知箱体往前找）----
+    # ---- 4. 前置扫描（FIFO，最多 5 个已知箱体）----
     tol = tolerance_bps
-    bg_kind, b2_ref = _scan_iron_bg(known, tol)
+    bg_kind, _bg_b1, b2_ref = _scan_iron_bg(known, tol)
     if b2_ref is None:
         return []
 
@@ -501,8 +523,15 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
         rb_low = min(float(k0["low"]), float(k1["low"]))
         rb_up = max(float(k0["high"]), float(k1["high"]))
 
-        # fib_base = 全局前置扫描挑出来的 b2
-        fib_base = b2_ref
+        # 每个 runbox 用当时已有的 known 前缀独立 scan（FIFO，最多 5 个）
+        prefix = known[: i + 2]
+        run_bg, _run_b1, run_b2 = _scan_iron_bg(prefix, tol)
+
+        # fib_base = 该 runbox 自己的 scan 结果（无命中时退到 b1）
+        if run_b2 is not None and (run_b2["up"] - run_b2["low"]) > 0:
+            fib_base = run_b2
+        else:
+            fib_base = b1
         h1 = fib_base["up"] - fib_base["low"]
         if h1 < min_atr_ratio * atr:
             continue
@@ -515,43 +544,41 @@ def build_btp2_boxes(bars: list[dict], atr_n: int = 30, min_atr_ratio: float = 1
 
         tol_frac = tol / 10000.0
 
-        # 局部扫描（三箱体 rising/falling + 铁顶铁底）
-        b0_floor = _box_has_iron_floor(b0.get("bars", []), tol)
-        b0_ceil = _box_has_iron_ceiling(b0.get("bars", []), tol)
-        b1_floor = _box_has_iron_floor(b1.get("bars", []), tol)
-        b1_ceil = _box_has_iron_ceiling(b1.get("bars", []), tol)
-
-        local_rising = (b1["low"] > b0["low"] and b1["up"] > b0["up"])
-        local_falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"])
-        # 局部三箱体判定需要 b2，但这里没有；退一步，b0/b1 两对的方向 + 铁顶铁底
-        super_up_local = local_rising and b0_ceil and b1_ceil
-        super_down_local = local_falling and b0_floor and b1_floor
-
-        # 组合判断
-        is_super_up = (bg_kind == "super_up") or super_up_local
-        is_super_down = (bg_kind == "super_down") or super_down_local
-
-        # 场景定性 — 用 k0/k1 视角（仅两根）
         kind = -1
         label = ""
 
-        # === 场景二·多衰竭 ===
-        if is_super_up:
+        # === 场景五·坍缩箱体 ===
+        if run_bg == "collapse":
+            kind = KIND_BTP2_SC5_COLLAPSE
+            label = "五·坍缩箱体"
+
+        # === 场景一·多延续（铁底 + 箱体上涨）===
+        if kind < 0 and run_bg == "bull_cont":
+            kind = KIND_BTP2_SC1_LONG_CONT
+            label = "一·多延续"
+
+        # === 场景三·空延续（铁顶 + 箱体下跌）===
+        if kind < 0 and run_bg == "bear_cont":
+            kind = KIND_BTP2_SC3_SHORT_CONT
+            label = "三·空延续"
+
+        # === 场景二·多衰竭（三涨 + 铁顶）===
+        if kind < 0 and run_bg == "super_up":
             rb_down_fib50 = rb_low < fib500
             never_touch_786 = rb_up < fib786 - tol_frac * fib786
             if rb_down_fib50 or never_touch_786:
                 kind = KIND_BTP2_SC2_LONG_EXH
                 label = "二·多衰竭"
 
-        # === 场景四·空衰竭 ===
-        if super_down_local and kind < 0:
+        # === 场景四·空衰竭（三跌 + 铁底）===
+        if kind < 0 and run_bg == "super_down":
             top_blocked = rb_up < fib786 - tol_frac * fib786
             going_down = float(k1["close"]) < float(k0["open"]) or rb_low < float(k0["low"])
             if top_blocked and going_down:
                 kind = KIND_BTP2_SC4_SHORT_EXH
                 label = "四·空衰竭"
 
-        # === 场景一·多延续 ===
+        # === 兜底：旧 fib 触碰判定（背景 Flat 时仍给延续标签）===
         if kind < 0:
             touch_786 = _touches_from_below(rb_up, fib786, tol)
             cb_ok = rb_low >= fib500

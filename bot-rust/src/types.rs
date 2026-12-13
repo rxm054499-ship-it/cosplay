@@ -455,13 +455,27 @@ pub struct Btp2Params {
     pub min_atr_ratio: f64,
     /// ATR 周期（1m K 线根数）。
     pub atr_n: usize,
+    /// 振幅统计窗口（最近 N 根已收盘 5m，周期加权）。
+    pub amp_n: usize,
+
+    // ---- 虚拟箱体 ----
+    /// 虚拟箱体最小高度 = vbox_min_ratio × 加权平均振幅。
+    pub vbox_min_ratio: f64,
+    /// 路径 B（50% 挂单）止损：箱体沿外扩（× R）。
+    pub vbox_stop_ext: f64,
+    /// 长影判据：影线 > shadow_body_ratio × 实体。
+    pub shadow_body_ratio: f64,
+    /// 中位回归形态容差（× R）。
+    pub sc2_mid_tol: f64,
+    /// 单笔风险上限（× R），超过即拒绝。
+    pub max_risk_ratio: f64,
 
     // ---- 入场形态 ----
-    /// 统一容差（bps）：铁底/铁顶极值判定 + 触及 fib 判定。
+    /// 统一容差（bps）：铁底/铁顶极值判定。
     pub tolerance_bps: f64,
     /// 入场限价相对目标价的让步（bps）。
     pub entry_offset_bps: f64,
-    /// 反转场景止盈 R 倍数（延续场景用固定 fib 位，不受此参数影响）。
+    /// 止盈 R 倍数。
     pub tp_r_multiple: f64,
 
     // ---- 回测 ----

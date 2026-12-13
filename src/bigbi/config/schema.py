@@ -415,6 +415,14 @@ class Btp2Config(BaseModel):
     # ---- 箱体过滤 ----
     min_atr_ratio: float = Field(default=1.0, ge=1.0)
     atr_n: int = Field(default=30, gt=0)
+    amp_n: int = Field(default=5, gt=0)
+
+    # ---- 虚拟箱体 ----
+    vbox_min_ratio: float = Field(default=0.382, gt=0.0, le=1.0)
+    vbox_stop_ext: float = Field(default=0.166, ge=0.0)
+    shadow_body_ratio: float = Field(default=1.0, ge=0.0)
+    sc2_mid_tol: float = Field(default=0.10, ge=0.0, le=0.5)
+    max_risk_ratio: float = Field(default=0.75, gt=0.0, le=1.0)
 
     # ---- 入场形态 ----
     tolerance_bps: float = Field(default=5.0, ge=0.0)

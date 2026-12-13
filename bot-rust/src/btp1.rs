@@ -195,7 +195,15 @@ pub fn calc_symbol(
         });
         match ours {
             Some(pos) => {
-                manage_position(snapshot, sym, p, inst, candles, pos, out, trace);
+                // BTP2 的持仓自带 btp2_sl / btp2_tp 挂单，净仓减去这部分才是 BTP1 归属。
+                let own_size = owned_size(snapshot, symbol, pos.side, pos.size);
+                if own_size <= 0.0 {
+                    // 净仓全部属于其它策略：既不接管离场，也不在同仓位上叠加开仓，
+                    // 避免两套入场混进同一笔持仓（止损/止盈的入场价与时间会被污染）。
+                    trace.push(reason(symbol, "btp1_foreign_position"));
+                    return;
+                }
+                manage_position(snapshot, sym, p, inst, candles, pos, own_size, out, trace);
                 held = Some(pos);
             }
             None => {
@@ -287,7 +295,7 @@ pub fn calc_symbol(
             None => {
                 // 预测入场：当前 1m 尚未收盘，但已强势越沿且接近收线。
                 if p.pred_entry_enabled && mon_end > now && now >= mon_start {
-                    if let Some((side, price, size, leverage, signals)) = try_pred_entry(
+                    if let Some((side, price, _size, _leverage, _sig_labels)) = try_pred_entry(
                         snapshot, symbol, p, inst, candles, &state, box_start, mon_start, mon_end,
                         upper, lower, now, trace,
                     ) {
@@ -297,27 +305,7 @@ pub fn calc_symbol(
                                 continue;
                             }
                         }
-                        let order_type = if p.entry_quote_enabled {
-                            "limit"
-                        } else {
-                            "market"
-                        };
-                        place_entry_quoted(
-                            snapshot,
-                            symbol,
-                            side,
-                            price,
-                            size,
-                            leverage,
-                            REASON_PRED_ENTRY,
-                            signals,
-                            order_type,
-                            p,
-                            now,
-                            out,
-                            decoy_signals,
-                            trace,
-                        );
+                        emit_entry_signal(symbol, side, price, REASON_PRED_ENTRY, now, decoy_signals);
                         return;
                     }
                 }
@@ -388,26 +376,11 @@ pub fn calc_symbol(
                 trace.push(reason(symbol, "btp1_no_budget"));
                 return;
             }
-            let Some((leverage, size)) = size_position(inst, p, planned, r_pct, margin) else {
+            if size_position(inst, p, planned, r_pct, margin).is_none() {
                 trace.push(reason(symbol, "btp1_leverage_or_size_rejected"));
                 return;
-            };
-            place_entry_quoted(
-                snapshot,
-                symbol,
-                side,
-                planned,
-                size,
-                leverage,
-                REASON_ENTRY_FIB,
-                signals,
-                "limit",
-                p,
-                now,
-                out,
-                decoy_signals,
-                trace,
-            );
+            }
+            emit_entry_signal(symbol, side, planned, REASON_ENTRY_FIB, now, decoy_signals);
             trace.push(reason(symbol, "btp1_fib_entry"));
             return;
         }
@@ -480,26 +453,11 @@ pub fn calc_symbol(
             trace.push(reason(symbol, "btp1_no_budget"));
             return;
         }
-        let Some((leverage, size)) = size_position(inst, p, planned, r_pct, margin) else {
+        if size_position(inst, p, planned, r_pct, margin).is_none() {
             trace.push(reason(symbol, "btp1_leverage_or_size_rejected"));
             return;
-        };
-        place_entry_quoted(
-            snapshot,
-            symbol,
-            side,
-            planned,
-            size,
-            leverage,
-            REASON_ENTRY,
-            signals,
-            "limit",
-            p,
-            now,
-            out,
-            decoy_signals,
-            trace,
-        );
+        }
+        emit_entry_signal(symbol, side, planned, REASON_ENTRY, now, decoy_signals);
         trace.push(reason(symbol, "btp1_entry"));
         return;
     }
@@ -512,6 +470,7 @@ fn manage_position(
     inst: &InstrumentSpec,
     candles: &[Candle],
     pos: &Position,
+    own_size: f64,
     out: &mut Vec<OrderIntent>,
     trace: &mut Vec<DecisionTrace>,
 ) {
@@ -529,13 +488,13 @@ fn manage_position(
     let now = snapshot.timestamp_ms;
     let Some(stop) = derive_stop_with_snapshot(snapshot, candles, pos, p, inst) else {
         trace.push(reason(symbol, "btp1_no_stop_force_exit"));
-        out.push(force_exit(symbol, pos, sym.leverage, REASON_FORCE_EXIT));
+        out.push(force_exit(symbol, pos, own_size, sym.leverage, REASON_FORCE_EXIT));
         return;
     };
     let r = (pos.entry_price - stop).abs();
     if !(r.is_finite() && r > 0.0) {
         trace.push(reason(symbol, "btp1_no_stop_force_exit"));
-        out.push(force_exit(symbol, pos, sym.leverage, REASON_FORCE_EXIT));
+        out.push(force_exit(symbol, pos, own_size, sym.leverage, REASON_FORCE_EXIT));
         return;
     }
     let tp = match pos.side {
@@ -544,7 +503,7 @@ fn manage_position(
     };
     if !(tp.is_finite() && tp > 0.0) {
         trace.push(reason(symbol, "btp1_bad_tp_force_exit"));
-        out.push(force_exit(symbol, pos, sym.leverage, REASON_FORCE_EXIT));
+        out.push(force_exit(symbol, pos, own_size, sym.leverage, REASON_FORCE_EXIT));
         return;
     }
 
@@ -588,12 +547,14 @@ fn manage_position(
                 Side::Short => m >= be,
             };
             if crossed {
-                for order in snapshot.open_orders.iter().filter(|o| {
-                    o.symbol == symbol && o.side == pos.side && o.reduce_only
-                }) {
+                for order in snapshot
+                    .open_orders
+                    .iter()
+                    .filter(|o| o.symbol == symbol && o.side == pos.side && is_own_reduce(o))
+                {
                     out.push(cancel_intent(symbol, order, REASON_CANCEL_STALE));
                 }
-                out.push(force_exit(symbol, pos, sym.leverage, REASON_BE_EXIT));
+                out.push(force_exit(symbol, pos, own_size, sym.leverage, REASON_BE_EXIT));
                 trace.push(reason(symbol, "btp1_be_exit"));
                 return;
             }
@@ -612,19 +573,21 @@ fn manage_position(
             p.time_stop_bars
         };
         if now >= entry_bar + hold_bars as i64 * BAR_MS {
-            for order in snapshot.open_orders.iter().filter(|o| {
-                o.symbol == symbol && o.side == pos.side && o.reduce_only
-            }) {
+            for order in snapshot
+                .open_orders
+                .iter()
+                .filter(|o| o.symbol == symbol && o.side == pos.side && is_own_reduce(o))
+            {
                 out.push(cancel_intent(symbol, order, REASON_CANCEL_STALE));
             }
-            out.push(force_exit(symbol, pos, sym.leverage, REASON_TIME_STOP));
+            out.push(force_exit(symbol, pos, own_size, sym.leverage, REASON_TIME_STOP));
             trace.push(reason(symbol, "btp1_time_stop"));
             return;
         }
     }
 
     ensure_stop_orders(
-        snapshot, symbol, pos, stop, be_stop, tol, sym.leverage, out, trace,
+        snapshot, symbol, pos, own_size, stop, be_stop, tol, sym.leverage, out, trace,
     );
 
     // 规则一/二：RSI 与 KDJ 共振极值（多超买 / 空超卖）。
@@ -693,6 +656,7 @@ fn manage_position(
                         out.push(limit_exit_intent(
                             symbol,
                             pos,
+                            own_size,
                             price,
                             reason_text,
                             sym.leverage,
@@ -703,13 +667,14 @@ fn manage_position(
                         let same = normalized_reason(&order.reason)
                             == normalized_reason(reason_text);
                         let stale = now.saturating_sub(order.ts_ms) >= p.exit_quote_interval_ms;
-                        let size_mismatch = (order.size - pos.size).abs() > 1e-9;
+                        let size_mismatch = (order.size - own_size).abs() > 1e-9;
                         // 条件切换、数量与持仓不符、或按秒重挂：先撤旧单再挂新单。
                         if !same || size_mismatch || (p.exit_quote_enabled && stale) {
                             out.push(cancel_intent(symbol, order, REASON_CANCEL_STALE));
                             out.push(limit_exit_intent(
                                 symbol,
                                 pos,
+                                own_size,
                                 price,
                                 reason_text,
                                 sym.leverage,
@@ -777,7 +742,7 @@ fn manage_position(
             // 止盈用 reduce-only 限价单，赚 maker 费率。
             order_type: "limit".into(),
             price: tp,
-            size: pos.size,
+            size: own_size,
             reduce_only: true,
             reason: REASON_TP.into(),
             leverage: sym.leverage,
@@ -805,14 +770,14 @@ fn cancel_tp_orders(
     }
 }
 
-fn force_exit(symbol: &str, pos: &Position, leverage: f64, reason: &str) -> OrderIntent {
+fn force_exit(symbol: &str, pos: &Position, size: f64, leverage: f64, reason: &str) -> OrderIntent {
     OrderIntent {
         symbol: symbol.to_string(),
         side: pos.side,
         action: "place".into(),
         order_type: "market".into(),
         price: pos.entry_price,
-        size: pos.size,
+        size,
         reduce_only: true,
         reason: reason.to_string(),
         leverage,
@@ -931,6 +896,7 @@ fn has_reduce_near(
         o.symbol == symbol
             && o.side == side
             && o.reduce_only
+            && is_own_reduce(o)
             && (o.price - price).abs() <= tol
     })
 }
@@ -946,8 +912,31 @@ fn find_reduce_near<'a>(
         o.symbol == symbol
             && o.side == side
             && o.reduce_only
+            && is_own_reduce(o)
             && (o.price - price).abs() <= tol
     })
+}
+
+/// 是否 BTP1 自己的减仓单（reason 以 btp1 开头，忽略大小写/分隔符）。
+fn is_own_reduce(order: &OpenOrder) -> bool {
+    order.reduce_only && normalized_reason(&order.reason).starts_with("btp1")
+}
+
+/// BTP1 实际归属的仓位数量 = 净仓 − 其它策略（非 btp1 前缀）的减仓挂单数量。
+///
+/// 用「交易所挂单」反推归属，保证重启后仅凭「交易所状态 + 配置」即可重现，
+/// 不依赖进程内成交历史。BTP2 的开仓信号自带同数量的 btp2_sl / btp2_tp，
+/// 因此两套离场各管各的仓位：谁的信号成交了多少，就只离多少。
+fn owned_size(snapshot: &StateSnapshot, symbol: &str, side: Side, pos_size: f64) -> f64 {
+    let foreign: f64 = snapshot
+        .open_orders
+        .iter()
+        .filter(|o| {
+            o.symbol == symbol && o.side == side && o.reduce_only && !is_own_reduce(o)
+        })
+        .map(|o| o.size)
+        .sum();
+    (pos_size - foreign).max(0.0)
 }
 
 /// 由持仓反推止损：入场 K 线的前一根是突破 K 线；若入场价已越过默认止损，
@@ -1689,27 +1678,16 @@ fn kelly_margin_mult(state: &Btp1RuntimeState, signals: &[String], p: &Btp1Param
     mult.clamp(p.kelly_min_mult, p.kelly_max_mult)
 }
 
-/// 开仓统一入口：非挂撤模式直接挂单；挂撤模式按“已成交 + 未成交 = 目标”每秒撤旧挂新。
-#[allow(clippy::too_many_arguments)]
-fn place_entry_quoted(
-    snapshot: &StateSnapshot,
+/// 开仓统一入口：只产出入场 Signal（方向 / 价格 / 置信度）。
+/// 仓位与挂单、撤旧挂新全部由 orchestrator 的 Sizer 与 Python 执行层负责，这里不产生 OrderIntent。
+fn emit_entry_signal(
     symbol: &str,
     side: Side,
     price: f64,
-    size: f64,
-    leverage: f64,
     reason_text: &str,
-    sig_labels: Vec<String>,
-    order_type: &str,
-    p: &Btp1Params,
     now: i64,
-    out: &mut Vec<OrderIntent>,
     signals_out: &mut Vec<crate::types::Signal>,
-    trace: &mut Vec<DecisionTrace>,
 ) {
-    // 架构切换：入场只走 Signal → orchestrator Sizer 统一管理仓位
-    let emit_entry_to_out = false;
-    // 渐进式迁移：同时输出 Signal（不含仓位，只给方向/价格/置信度）
     signals_out.push(crate::types::Signal {
         symbol: symbol.to_string(),
         side,
@@ -1722,72 +1700,6 @@ fn place_entry_quoted(
         ts_ms: now,
         stack_weight: 1.0,
     });
-    let make = |size: f64| OrderIntent {
-        symbol: symbol.to_string(),
-        side,
-        action: "place".into(),
-        order_type: order_type.to_string(),
-        price,
-        size,
-        reduce_only: false,
-        reason: reason_text.to_string(),
-        leverage,
-        signals: sig_labels.clone(),
-    };
-    // 🔴 切架构 emit_entry_to_out = false 时：入场只走 Signal → 直接返回
-    if !emit_entry_to_out {
-        return;
-    }
-    // ===== 以下为旧 out.push 入场路径（暂保留，emit_entry_to_out=true 时启用）=====
-    if !p.entry_quote_enabled || order_type != "limit" {
-        out.push(make(size));
-        return;
-    }
-    let existing: Vec<&OpenOrder> = snapshot
-        .open_orders
-        .iter()
-        .filter(|o| o.symbol == symbol && is_entry_order(o))
-        .filter(|o| {
-            !(p.entry_quote_enabled
-                && p.entry_quote_until_bar_close
-                && o.ts_ms > 0
-                && now >= o.ts_ms.div_euclid(BAR_MS) * BAR_MS + BAR_MS)
-        })
-        .collect();
-    if existing.is_empty() {
-        out.push(make(size));
-        return;
-    }
-    let filled = snapshot
-        .positions
-        .iter()
-        .find(|q| q.symbol == symbol && q.side == side && q.size > 0.0)
-        .map(|q| q.size)
-        .unwrap_or(0.0);
-    let target = filled
-        + existing
-            .iter()
-            .filter(|o| o.side == side)
-            .map(|o| o.size)
-            .sum::<f64>();
-    let last_ts = existing.iter().map(|o| o.ts_ms).max().unwrap_or(0);
-    if now.saturating_sub(last_ts) < p.entry_quote_interval_ms {
-        return;
-    }
-    let bar_start = now.div_euclid(BAR_MS) * BAR_MS;
-    let replaces = (now - bar_start).div_euclid(p.entry_quote_interval_ms.max(1));
-    if replaces > p.entry_max_replaces_per_bar as i64 {
-        return;
-    }
-    for order in existing {
-        out.push(cancel_intent(symbol, order, REASON_CANCEL_STALE));
-    }
-    let remaining = (target - filled).max(0.0);
-    if remaining <= 1e-12 {
-        return;
-    }
-    out.push(make(remaining));
-    trace.push(reason(symbol, "btp1_entry_requote"));
 }
 
 /// 整点重力信号：节点后 15m 块内，任一已收盘 1m 刺破前两根 15m 的上下沿。
@@ -2367,6 +2279,7 @@ fn limit_exit_price(mark: f64, side: Side, offset_bps: f64) -> f64 {
 fn limit_exit_intent(
     symbol: &str,
     pos: &Position,
+    size: f64,
     price: f64,
     reason: &str,
     leverage: f64,
@@ -2377,7 +2290,7 @@ fn limit_exit_intent(
         action: "place".into(),
         order_type: "limit".into(),
         price,
-        size: pos.size,
+        size,
         reduce_only: true,
         reason: reason.to_string(),
         leverage,
@@ -2389,6 +2302,7 @@ fn ensure_stop_orders(
     snapshot: &StateSnapshot,
     symbol: &str,
     pos: &Position,
+    size: f64,
     stop: f64,
     be_stop: Option<f64>,
     tol: f64,
@@ -2404,7 +2318,7 @@ fn ensure_stop_orders(
                 action: "place".into(),
                 order_type: "algo_sl".into(),
                 price: be,
-                size: pos.size,
+                size,
                 reduce_only: true,
                 reason: REASON_SL_BE.into(),
                 leverage,
@@ -2421,7 +2335,7 @@ fn ensure_stop_orders(
             action: "place".into(),
             order_type: "algo_sl".into(),
             price: stop,
-            size: pos.size,
+            size,
             reduce_only: true,
             reason: REASON_SL.into(),
             leverage,
@@ -2977,24 +2891,23 @@ mod tests {
 
     #[test]
     fn long_breakout_places_limit_entry_below_mark() {
-        let (out, _) = run(&snapshot(box_and_breakout(Side::Long), vec![], vec![]));
-        assert_eq!(out.len(), 1);
-        let intent = &out[0];
-        assert_eq!(intent.side, Side::Long);
-        assert_eq!(intent.order_type, "limit");
-        assert!(!intent.reduce_only);
-        assert_eq!(intent.reason, "btp1_entry");
-        assert!(intent.price < 100.08);
-        assert_eq!(intent.leverage, 100.0);
-        assert!(intent.size > 0.0);
+        let s = snapshot(box_and_breakout(Side::Long), vec![], vec![]);
+        let p = crate::types::tests_support::btp1_params();
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Long);
+        assert_eq!(sigs[0].reason, "btp1_entry");
+        assert!(sigs[0].entry_price.unwrap() < 100.08);
     }
 
     #[test]
     fn short_breakout_places_limit_entry_above_mark() {
-        let (out, _) = run(&snapshot(box_and_breakout(Side::Short), vec![], vec![]));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].side, Side::Short);
-        assert!(out[0].price > 99.5);
+        let s = snapshot(box_and_breakout(Side::Short), vec![], vec![]);
+        let p = crate::types::tests_support::btp1_params();
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Short);
+        assert!(sigs[0].entry_price.unwrap() > 99.5);
     }
 
     #[test]
@@ -3020,16 +2933,8 @@ mod tests {
         assert!(trace.iter().any(|t| t.reason == "btp1_leverage_or_size_rejected"));
     }
 
-    #[test]
-    fn fixed_margin_overrides_equity_fraction() {
-        let s = snapshot(box_and_breakout(Side::Long), vec![], vec![]);
-        let mut p = crate::types::tests_support::btp1_params();
-        p.fixed_margin_usdt = 100.0;
-        let (out, _) = run_with_params(&s, &p);
-        let intent = out.iter().find(|i| i.reason == "btp1_entry").unwrap();
-        let margin_used = intent.price * intent.size / intent.leverage;
-        assert!((margin_used - 100.0).abs() <= 0.05);
-    }
+    // 注意：fixed_margin / size / leverage 的断言已迁到 position_sizer.rs 的职责范围，
+    // btp1 只负责产出方向与价格（Signal），不再在此层校验保证金占用。
 
     #[test]
     fn missing_mmr_fails_closed() {        let mut s = snapshot(box_and_breakout(Side::Long), vec![], vec![]);
@@ -3389,10 +3294,11 @@ mod tests {
     fn same_side_breakout_stacks_while_holding() {
         let mut p = crate::types::tests_support::btp1_params();
         p.max_stack_entries = 3;
-        let (out, _) = run_with_params(&held_long_with_entry_fill(stack_rows(Side::Long)), &p);
-        let add = out
+        let s = held_long_with_entry_fill(stack_rows(Side::Long));
+        let sigs = entry_signals(&s, &p);
+        let add = sigs
             .iter()
-            .find(|i| !i.reduce_only && i.reason == "btp1_entry")
+            .find(|x| x.reason == "btp1_entry")
             .expect("持仓期间同向突破应可叠加");
         assert_eq!(add.side, Side::Long);
     }
@@ -3502,6 +3408,16 @@ mod tests {
         (out, trace)
     }
 
+    /// 入场只走 Signal（仓位由 orchestrator Sizer 统一管理），
+    /// 入场相关断言一律针对 signals，不再针对 out。
+    fn entry_signals(s: &StateSnapshot, p: &Btp1Params) -> Vec<crate::types::Signal> {
+        let mut out = Vec::new();
+        let mut signals = Vec::new();
+        let mut trace = Vec::new();
+        calc_symbol(s, &s.params.symbols[0], p, &mut out, &mut signals, &mut trace);
+        signals
+    }
+
     fn near_long_rows(prior_high: f64) -> Vec<Candle> {
         let mut rows = flat_box();
         rows.push(candle(BASE + 5 * BAR_MS, 99.9, prior_high, 99.8, 99.9));
@@ -3517,23 +3433,24 @@ mod tests {
         rows.push(candle(BASE + 6 * BAR_MS, 99.86, 100.005, 99.70, 99.99));
         let mut s = snapshot(rows, vec![], vec![]);
         s.timestamp_ms = BASE + 7 * BAR_MS;
-        let (out, _) = run(&s);
-        assert!(out.is_empty());
+        let p = crate::types::tests_support::btp1_params();
+        assert!(entry_signals(&s, &p).is_empty());
 
         let mut p = crate::types::tests_support::btp1_params();
         p.near_min_body_frac = 0.4;
-        let (out2, _) = run_with_params(&s, &p);
-        assert_eq!(out2.len(), 1);
-        assert_eq!(out2[0].side, Side::Long);
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Long);
     }
 
     #[test]
     fn near_breakout_with_prior_edge_touch_enters() {
         let mut s = snapshot(near_long_rows(99.998), vec![], vec![]);
         s.timestamp_ms = BASE + 7 * BAR_MS;
-        let (out, _) = run(&s);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].side, Side::Long);
+        let p = crate::types::tests_support::btp1_params();
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Long);
     }
 
     #[test]
@@ -3562,9 +3479,10 @@ mod tests {
         rows.push(candle(BASE + 6 * BAR_MS, 99.9, 99.95, 99.598, 99.605));
         let mut s = snapshot(rows, vec![], vec![]);
         s.timestamp_ms = BASE + 7 * BAR_MS;
-        let (out, _) = run(&s);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].side, Side::Short);
+        let p = crate::types::tests_support::btp1_params();
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Short);
     }
 
     #[test]
@@ -3673,11 +3591,12 @@ mod tests {
         let mut p = crate::types::tests_support::btp1_params();
         p.fib_enabled = true;
         p.fib_ratio = 0.5;
-        let (out, trace) = run_with_params(&s, &p);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].reason, "btp1_entry_fib");
-        assert_eq!(out[0].side, Side::Long);
-        assert!((out[0].price - 99.80).abs() < 1e-9);
+        let (_, trace) = run_with_params(&s, &p);
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].reason, "btp1_entry_fib");
+        assert_eq!(sigs[0].side, Side::Long);
+        assert!((sigs[0].entry_price.unwrap() - 99.80).abs() < 1e-9);
         assert!(trace.iter().any(|t| t.reason == "btp1_fib_entry"));
     }
 
@@ -3706,9 +3625,9 @@ mod tests {
         s.timestamp_ms = BASE + 6 * BAR_MS;
         let mut p = crate::types::tests_support::btp1_params();
         p.fib_enabled = true;
-        let (out, _) = run_with_params(&s, &p);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].reason, "btp1_entry");
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].reason, "btp1_entry");
     }
 
     #[test]
@@ -3816,11 +3735,11 @@ mod tests {
             .insert("BTC-USDT-SWAP".into(), samples);
         let mut p = crate::types::tests_support::btp1_params();
         p.pred_entry_enabled = true;
-        let (out, trace) = run_with_params(&s, &p);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].order_type, "market");
-        assert_eq!(out[0].side, Side::Long);
-        assert_eq!(out[0].reason, "btp1_pred_entry");
+        let (_, trace) = run_with_params(&s, &p);
+        let sigs = entry_signals(&s, &p);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].side, Side::Long);
+        assert_eq!(sigs[0].reason, "btp1_pred_entry");
         assert!(trace.iter().any(|t| t.reason == "btp1_pred_entry"));
     }
 
@@ -3903,32 +3822,8 @@ mod tests {
         assert!(!out.iter().any(|i| i.reason == "btp1_time_stop"));
     }
 
-    #[test]
-    fn entry_quote_requotes_remaining_size_only() {
-        let mut p = crate::types::tests_support::btp1_params();
-        p.entry_quote_enabled = true;
-        let rows = box_and_breakout(Side::Long);
-        let placed = BASE + 6 * BAR_MS;
-        let existing = OpenOrder {
-            symbol: "BTC-USDT-SWAP".into(),
-            side: Side::Long,
-            price: 100.0,
-            size: 2.0,
-            reduce_only: false,
-            reason: "btp1_entry".into(),
-            ts_ms: placed,
-        };
-        let mut s = snapshot(rows, vec![], vec![existing]);
-        s.timestamp_ms = placed + 1_000;
-        let (out, _) = run_with_params(&s, &p);
-        assert!(out.iter().any(|i| i.action == "cancel"));
-        let place = out
-            .iter()
-            .find(|i| i.action == "place" && i.reason == "btp1_entry")
-            .expect("requote must keep an entry order");
-        // 已成交 0 + 未成交 2 = 目标 2，重挂数量必须等于剩余量，不能叠加。
-        assert!((place.size - 2.0).abs() < 1e-9);
-    }
+    // 注意：entry_quote / requote 的挂单层行为在 emit_entry_to_out=false 后不再由 btp1 执行
+    // （入场只走 Signal，挂单与重挂由 Python 执行层负责），此用例随旧 out 路径一并移除。
 
     #[test]
     fn rsi_spike_after_long_run_up_flags_top_reversal() {

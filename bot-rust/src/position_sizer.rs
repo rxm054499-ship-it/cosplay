@@ -5,7 +5,7 @@
 //! - FixedFracSizer：固定保证金比例（兜底）
 
 use crate::signal_aggregator::AggregatedSignals;
-use crate::types::{InstrumentSpec, OrderIntent, Side, Signal, StateSnapshot};
+use crate::types::{InstrumentSpec, OrderIntent, Signal, StateSnapshot};
 
 pub trait PositionSizer {
     fn size(
@@ -265,42 +265,32 @@ impl FixedFracSizer {
             signals: vec![signal.source.clone()],
         };
 
-        let sl = signal.stop_loss.map(|sl_price| {
-            let sl_side = match signal.side {
-                Side::Long => Side::Short,
-                Side::Short => Side::Long,
-            };
-            OrderIntent {
-                symbol: signal.symbol.clone(),
-                side: sl_side,
-                action: "place".into(),
-                order_type: "trigger".into(),
-                price: sl_price,
-                size,
-                reduce_only: true,
-                reason: format!("{}_sl", signal.source),
-                leverage,
-                signals: vec![],
-            }
+        // reduce_only 意图的 side 表示「被减仓的持仓方向」（executor 再换算成 buy/sell）：
+        // 平多必须填 Long、平空必须填 Short，与 BTP1 的止损/止盈同一口径。
+        let sl = signal.stop_loss.map(|sl_price| OrderIntent {
+            symbol: signal.symbol.clone(),
+            side: signal.side,
+            action: "place".into(),
+            order_type: "algo_sl".into(),
+            price: sl_price,
+            size,
+            reduce_only: true,
+            reason: format!("{}_sl", signal.source),
+            leverage,
+            signals: vec![],
         });
 
-        let tp = signal.take_profit.map(|tp_price| {
-            let tp_side = match signal.side {
-                Side::Long => Side::Short,
-                Side::Short => Side::Long,
-            };
-            OrderIntent {
-                symbol: signal.symbol.clone(),
-                side: tp_side,
-                action: "place".into(),
-                order_type: "trigger".into(),
-                price: tp_price,
-                size,
-                reduce_only: true,
-                reason: format!("{}_tp", signal.source),
-                leverage,
-                signals: vec![],
-            }
+        let tp = signal.take_profit.map(|tp_price| OrderIntent {
+            symbol: signal.symbol.clone(),
+            side: signal.side,
+            action: "place".into(),
+            order_type: "algo_tp".into(),
+            price: tp_price,
+            size,
+            reduce_only: true,
+            reason: format!("{}_tp", signal.source),
+            leverage,
+            signals: vec![],
         });
 
         Some(SizedIntent { entry, sl, tp, hedge: None })

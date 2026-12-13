@@ -32,17 +32,19 @@ KIND_STRICT, KIND_NEAR, KIND_NONE, KIND_LAST = 0, 1, 3, 4
 # BTP2 入场场景：10 场景一·多延续 / 11 场景二·空衰减 / 12 场景三·空延续 / 13 场景四·多衰减
 # kind 6/8（超级上/下候选）、7/9（加速上/下）已废弃，不再渲染
 KIND_BTP2_SC1, KIND_BTP2_SC2, KIND_BTP2_SC3, KIND_BTP2_SC4 = 10, 11, 12, 13
+KIND_BTP2_SC5 = 14  # 五·坍缩箱体（rev4）
 KIND_CN = {
     KIND_STRICT: "严格突破",
     KIND_NEAR: "近突破",
     KIND_NONE: "无信号",
     KIND_LAST: "末根破沿",
     KIND_BTP2_SC1: "一·多延续",
-    KIND_BTP2_SC2: "二·多衰竭",
+    KIND_BTP2_SC2: "二·空衰竭",
     KIND_BTP2_SC3: "三·空延续",
-    KIND_BTP2_SC4: "四·空衰竭",
+    KIND_BTP2_SC4: "四·多衰竭",
+    KIND_BTP2_SC5: "五·坍缩箱体",
 }
-# 只定义当前在用的 kind 颜色（8 项）
+# 只定义当前在用的 kind 颜色
 KIND_COLORS = {
     KIND_STRICT: "#0ea5e9",
     KIND_NEAR: "#f59e0b",
@@ -52,6 +54,7 @@ KIND_COLORS = {
     KIND_BTP2_SC2: "#e11d48",
     KIND_BTP2_SC3: "#64748b",
     KIND_BTP2_SC4: "#0891b2",
+    KIND_BTP2_SC5: "#a855f7",
 }
 # 开仓委托 reason -> 报告里的入场方式
 ENTRY_MODE_CN = {
@@ -61,40 +64,151 @@ ENTRY_MODE_CN = {
     "btp1_rebreak_entry": "再突破开仓",
     "btp1_touch_entry": "触碰开仓",
 }
-# 平仓 / 决策 reason -> 中文含义；表格统一显示“中文（code）”，便于对照日志。
-REASON_CN = {
-    # ===== BTP1 入场 =====
-    "btp1_entry": "突破开仓：监控块收盘突破箱体沿",
-    "btp1_pred_entry": "预测开仓：箱体沿附近提前挂单",
-    "btp1_fib_entry": "回踩开仓：突破后回踩斐波那契位入场",
-    "btp1_rebreak_entry": "再突破开仓：回踩后再次突破入场",
-    "btp1_touch_entry": "触碰开仓：两次触沿后预挂沿价限价，最后一根触碰即成交",
-    "btp1_touch_ambiguous": "两触方向不明：上下沿触碰次数都达标，跳过",
-    # ===== BTP1 平仓 =====
-    "btp1_tp": "止盈：到 1.5R 目标价成交",
-    "btp1_sl": "初始止损：突破 K 线另一端被击穿",
-    "btp1_sl_be": "保本止损：浮盈后止损上移到保本价，回撤触发",
-    "btp1_be_exit": "保本离场：浮盈后价格反抽越过保本价，市价平仓",
-    "btp1_force_exit": "强制离场：止损/止盈无法推导或风控兜底",
-    "btp1_time_stop": "时间止损：持仓超过设定根数仍未走出，市价离场",
-    "btp1_rsi_spike_exit": "RSI 尖峰离场：RSI 连续峰谷反转，提前落袋",
-    "btp1_indicator_exit": "指标极值离场：RSI 与 KDJ 共振过热，提前止盈",
-    "btp1_runner_extreme_exit": "Runner 极值离场：追踪段出现指标极值，提前离场",
-    "btp1_runner_stall_exit": "Runner 停滞离场：下一箱体峰值不再抬高，提前离场",
-    "btp1_divergence_exit": "背离离场：价格创新高/低但 RSI 未同步，提前离场",
-    "btp1_reversal_exit": "转折点提前离场：收盘回到箱体 fib 位 + 放量 + 相对前两箱体创新极值",
-    "btp1_indicator_exit_place": "指标离场挂单：挂出或重挂提前离场单",
-    # ===== BTP1 重力节点 =====
-    "btp1_gravity_boost": "重力节点加仓：前两根 15m 箱体被刺破，信号加权",
-    # ===== BTP2 入场场景（四种，rev2）=====
-    "btp2_dec_long": "BTP2 多决策：fib50 向上穿越",
-    "btp2_dec_short": "BTP2 空决策：fib50 向下穿越",
-    "btp2_sc1_long_cont": "BTP2 场景一·多延续：触 fib78.6% + 回调守 50~61.8",
-    "btp2_sc2_long_exh": "BTP2 场景二·多衰竭：前置涨停停 + fib50 破 或 未触 fib78.6",
-    "btp2_sc3_short_cont": "BTP2 场景三·空延续：触 fib23.6% + 反弹守 38.2~50",
-    "btp2_sc4_short_exh": "BTP2 场景四·空衰竭：前置跌停停 + fib78.6 未突破",
-    # ===== 通用 =====
-    "hard_stop_loss": "硬止损：触及全局风控止损线",
+# reason -> (中文说明, English description)。表格统一“中文 + 英文 + 代码”，
+# 代码永远原样保留，便于和决策日志 / 交易日志逐条对照。
+REASON_DOC: dict[str, tuple[str, str]] = {
+    # ===== BTP1 入场 / 加仓 =====
+    "btp1_entry": ("突破开仓：监控块收盘突破箱体沿", "Breakout entry: monitoring block closes beyond the 5m box edge"),
+    "btp1_pred_entry": ("预测开仓：箱体沿附近提前挂单", "Predictive entry: quote placed near the box edge before the bar closes"),
+    "btp1_fib_entry": ("回踩开仓：突破后回踩斐波那契位入场", "Pullback entry: Fibonacci retest after the breakout"),
+    "btp1_entry_fib": ("回踩开仓：突破后回踩斐波那契位入场", "Pullback entry: Fibonacci retest after the breakout"),
+    "btp1_rebreak_entry": ("再突破开仓：回踩后再次突破入场", "Re-breakout entry: breakout again after the retest"),
+    "btp1_touch_entry": ("触碰开仓：两次触沿后预挂沿价限价，最后一根触碰即成交", "Touch entry: two edge touches, then a limit at the edge is filled"),
+    "btp1_touch_ambiguous": ("两触方向不明：上下沿触碰次数都达标，跳过", "Touch ambiguous: both edges reached the touch count, skipped"),
+    "btp1_breakout_ambiguous": ("突破方向不明：上下沿同时被试探，跳过", "Breakout ambiguous: both edges probed, skipped"),
+    "btp1_fib_wait": ("回踩等待：已突破但尚未回踩到斐波那契位", "Pullback wait: breakout done, waiting for the Fibonacci retest"),
+    "btp1_entry_pending": ("已有开仓挂单，等待成交", "Entry order already resting, waiting for the fill"),
+    "btp1_entry_window_missed": ("入场窗口错过：突破发生在监控块之外", "Entry window missed: breakout happened outside the monitoring block"),
+    "btp1_stack_limit": ("叠加层数已达上限，不再加仓", "Stack limit reached: no further add-on"),
+    "btp1_stack_opposite_ignored": ("反向叠加忽略：已有反向持仓", "Opposite stack ignored: an opposite position is held"),
+    "btp1_gravity_boost": ("重力节点加仓：前两根 15m 箱体被刺破，信号加权", "Gravity-node add-on: prior two 15m boxes pierced, signal boosted"),
+    "btp1_no_stop": ("无有效止损位，放弃开仓", "No valid stop: entry skipped"),
+    "btp1_cost_gate": ("成本闸门拒绝：预期收益不足以覆盖成本", "Cost gate rejected: expected edge below trading cost"),
+    "btp1_no_budget": ("预算不足：保证金分配不到该笔", "No budget: margin allocation rejected"),
+    "btp1_leverage_or_size_rejected": ("杠杆或下单量被交易所规格拒绝", "Leverage/size rejected by instrument spec"),
+    "btp1_foreign_position": ("存在非本策略持仓，跳过", "Foreign position held, skipped"),
+    # ===== BTP1 数据 / 参数 =====
+    "btp1_bad_params": ("参数非法，跳过该币种", "Invalid params, symbol skipped"),
+    "btp1_no_data": ("缺少 K 线行情", "Missing candle data"),
+    "btp1_bad_data": ("K 线数据非法", "Invalid candle data"),
+    "btp1_no_instrument": ("缺少合约规格", "Missing instrument spec"),
+    "btp1_bad_instrument": ("合约规格非法", "Invalid instrument spec"),
+    "btp1_no_mark": ("缺少标记价格", "Missing mark price"),
+    "btp1_bad_mark": ("标记价格非法", "Invalid mark price"),
+    # ===== BTP1 持仓管理 / 离场 =====
+    "btp1_tp": ("止盈：到 1.5R 目标价成交", "Take profit: 1.5R target filled"),
+    "btp1_sl": ("初始止损：突破 K 线另一端被击穿", "Initial stop: the other end of the breakout bar is breached"),
+    "btp1_sl_be": ("保本止损：浮盈后止损上移到保本价，回撤触发", "Break-even stop: stop moved to entry after profit, then hit"),
+    "btp1_be_exit": ("保本离场：浮盈后价格反抽越过保本价，市价平仓", "Break-even exit: price retraced through entry, closed at market"),
+    "btp1_be_no_history": ("保本判定缺少历史数据，本轮跳过", "Break-even check lacks history, skipped this round"),
+    "btp1_be_skip_cross_tp": ("保本价与止盈价交叉，跳过保本上移", "Break-even crosses TP price, stop move skipped"),
+    "btp1_force_exit": ("强制离场：止损/止盈无法推导或风控兜底", "Forced exit: stop/TP underivable or risk fallback"),
+    "btp1_no_stop_force_exit": ("无止损可推导，强制市价离场", "No derivable stop, forced market exit"),
+    "btp1_bad_tp_force_exit": ("止盈价非法，强制市价离场", "Invalid TP price, forced market exit"),
+    "btp1_time_stop": ("时间止损：持仓超过设定根数仍未走出，市价离场", "Time stop: holding beyond the bar limit without progress, market exit"),
+    "btp1_rsi_spike_exit": ("RSI 尖峰离场：RSI 连续峰谷反转，提前落袋", "RSI spike exit: consecutive RSI peak/trough reversal"),
+    "btp1_indicator_exit": ("指标极值离场：RSI 与 KDJ 共振过热，提前止盈", "Indicator extreme exit: RSI and KDJ both overbought/oversold"),
+    "btp1_indicator_exit_place": ("指标离场挂单：挂出或重挂提前离场单", "Indicator exit order placed or re-quoted"),
+    "btp1_indicator_no_history": ("指标离场缺少预热数据，跳过", "Indicator exit lacks warmup history, skipped"),
+    "btp1_runner_extreme_exit": ("Runner 极值离场：追踪段出现指标极值，提前离场", "Runner extreme exit: indicator extreme during the runner phase"),
+    "btp1_runner_stall_exit": ("Runner 停滞离场：下一箱体峰值不再抬高，提前离场", "Runner stall exit: next box peak no longer extends"),
+    "btp1_divergence_exit": ("背离离场：价格创新高/低但 RSI 未同步，提前离场", "Divergence exit: new price extreme without matching RSI"),
+    "btp1_reversal_exit": ("转折点提前离场：收盘回到箱体 fib 位 + 放量 + 相对前两箱体创新极值", "Reversal exit: close back at box fib + volume + new extreme vs prior boxes"),
+    "btp1_exit_requote": ("离场单重挂：修正离场价", "Exit order re-quoted at a revised price"),
+    "btp1_cancel_stale": ("过期挂单撤销", "Stale resting order cancelled"),
+    "btp1_manage_exits": ("持仓管理中：本轮未触发离场", "Position managed: no exit triggered this round"),
+    # ===== BTP2 L1 前置情景（只定方向）=====
+    "btp2_sc1_long_cont": ("L1 一·多延续：三箱体抬高、无铁顶 → 定为多头", "L1 scenario 1 bull continuation: rising boxes, no iron top -> long"),
+    "btp2_sc2_short_exh": ("L1 二·空衰竭：三箱体下跌 + 铁底 → 定为多头", "L1 scenario 2 short exhaustion: falling boxes with iron floor -> long"),
+    "btp2_sc3_short_cont": ("L1 三·空延续：三箱体下跌、无铁底 → 定为空头", "L1 scenario 3 bear continuation: falling boxes, no iron floor -> short"),
+    "btp2_sc4_long_exh": ("L1 四·多衰竭：三箱体抬高 + 铁顶 → 定为空头", "L1 scenario 4 bull exhaustion: rising boxes with iron top -> short"),
+    # 旧版（rev4）名词，保留兼容历史结果
+    "btp2_sc2_long_exh": ("L1 二·空衰竭（旧名 long_exh）→ 定为多头", "L1 scenario 2 short exhaustion (legacy name) -> long"),
+    "btp2_sc4_short_exh": ("L1 四·多衰竭（旧名 short_exh）→ 定为空头", "L1 scenario 4 bull exhaustion (legacy name) -> short"),
+    "btp2_sc5_collapse": ("L1 五·坍缩箱体 → 不定向，不做", "L1 scenario 5 collapse box -> no direction, no trade"),
+    # ===== BTP2 L2 runbox 路径（只定路径）=====
+    "btp2_form_breakout_up": ("L2 越界·上破：开盘即脱箱向上 → 贴价多", "L2 breakout up: box escaped upward at open -> market long"),
+    "btp2_form_breakout_down": ("L2 越界·下破：开盘即脱箱向下 → 贴价空", "L2 breakout down: box escaped downward at open -> market short"),
+    "btp2_form_mid_return_yin_yang": ("L2 中位回归·先阴后阳：先下探后回升到 50% → 挂多", "L2 mid return yin-yang: dip then recover to 50% -> limit long"),
+    "btp2_form_mid_return_yang_yin": ("L2 中位回归·先阳后阴：先上冲后回落到 50% → 挂空", "L2 mid return yang-yin: spike then fall back to 50% -> limit short"),
+    "btp2_form_slope_up": ("L2 斜向上：单边推升 → 挂多", "L2 slope up: one-way push higher -> limit long"),
+    "btp2_form_slope_down": ("L2 斜向下：单边下压 → 挂空", "L2 slope down: one-way push lower -> limit short"),
+    "btp2_sc0_undefined": ("L2 未定：路径不明，本根不做", "L2 undefined: path unclear, no trade"),
+    # ===== BTP2 L3 决策 / 定价 =====
+    "btp2_dec_long": ("L3 决策：L1 方向 × L2 路径 → 开多", "L3 decision: L1 direction x L2 path -> long entry"),
+    "btp2_dec_short": ("L3 决策：L1 方向 × L2 路径 → 开空", "L3 decision: L1 direction x L2 path -> short entry"),
+    "btp2_bad_risk": ("定价拒绝：止损距离超过 max_risk_ratio × 振幅", "Pricing rejected: stop distance beyond max_risk_ratio x range"),
+    "btp2_bad_tp": ("定价拒绝：止盈方向错误", "Pricing rejected: TP on the wrong side"),
+    "btp2_bad_vbox": ("虚拟箱体无效：尺寸 ≤ 0，无法定价", "Invalid virtual box: non-positive size, cannot price"),
+    "btp2_tp": ("BTP2 止盈：到 2R 目标价成交", "BTP2 take profit: 2R target filled"),
+    "btp2_sl": ("BTP2 止损：虚拟箱体止损被击穿", "BTP2 stop: virtual-box stop breached"),
+    "btp2+btp1_sl": ("多源叠加止损：btp2 + btp1 联合信号的止损", "Multi-source stop: btp2 + btp1 combined signal"),
+    "btp2+btp1_tp": ("多源叠加止盈：btp2 + btp1 联合信号的止盈", "Multi-source TP: btp2 + btp1 combined signal"),
+    # ===== BTP2 扫描 / 预热 =====
+    "btp2_wait": ("等待：L1 情景与 L2 路径未同时成立", "Wait: L1 scenario and L2 path not both satisfied"),
+    "btp2_warmup": ("预热不足：已收盘箱体数量不够", "Warmup: not enough closed boxes"),
+    "btp2_no_boxes": ("无已收盘箱体，无法扫描", "No closed boxes to scan"),
+    "btp2_box_atr_fail": ("箱体振幅不达标，跳过前置扫描", "Box range below threshold, pre-scan skipped"),
+    "btp2_no_runbox": ("runbox 未形成：k0/k1 不足", "No runbox: k0/k1 unavailable"),
+    "btp2_runbox_short": ("runbox K 线不足，无法判定路径", "Runbox too short to classify the path"),
+    "btp2_amp_insufficient": ("振幅窗口不足：amp_stats 样本不够", "Amplitude window insufficient: not enough amp samples"),
+    "btp2_bad_params": ("BTP2 参数非法，跳过该币种", "Invalid BTP2 params, symbol skipped"),
+    "btp2_no_data": ("缺少 BTP2 所需 K 线", "Missing candles required by BTP2"),
+    # ===== 仓位分配 / 通用风控 =====
+    "sizer_fixed": ("固定保证金下单：单信号走 FixedFracSizer", "Fixed-margin sizing: single signal via FixedFracSizer"),
+    "sizer_kelly": ("凯利仓位下单：多信号叠加联合胜率", "Kelly sizing: multi-signal joint win rate"),
+    "hard_stop_loss": ("硬止损：触及全局风控止损线", "Hard stop: global risk stop line hit"),
+}
+REASON_CN = {code: cn for code, (cn, _en) in REASON_DOC.items()}
+REASON_EN = {code: en for code, (_cn, en) in REASON_DOC.items()}
+
+# 规则触发汇总的分组（顺序即展示顺序）
+REASON_GROUPS: dict[str, list[str]] = {
+    "BTP1 · 入场 / 加仓": [
+        "btp1_entry", "btp1_pred_entry", "btp1_fib_entry", "btp1_entry_fib",
+        "btp1_rebreak_entry", "btp1_touch_entry", "btp1_touch_ambiguous",
+        "btp1_breakout_ambiguous", "btp1_fib_wait", "btp1_entry_pending",
+        "btp1_entry_window_missed", "btp1_stack_limit",
+        "btp1_stack_opposite_ignored", "btp1_gravity_boost",
+    ],
+    "BTP1 · 持仓管理 / 离场": [
+        "btp1_tp", "btp1_sl", "btp1_sl_be", "btp1_be_exit", "btp1_be_no_history",
+        "btp1_be_skip_cross_tp", "btp1_force_exit", "btp1_no_stop_force_exit",
+        "btp1_bad_tp_force_exit", "btp1_time_stop", "btp1_rsi_spike_exit",
+        "btp1_indicator_exit", "btp1_indicator_exit_place",
+        "btp1_indicator_no_history", "btp1_runner_extreme_exit",
+        "btp1_runner_stall_exit", "btp1_divergence_exit", "btp1_reversal_exit",
+        "btp1_exit_requote", "btp1_cancel_stale", "btp1_manage_exits",
+    ],
+    "BTP1 · 数据 / 闸门": [
+        "btp1_no_stop", "btp1_cost_gate", "btp1_no_budget",
+        "btp1_leverage_or_size_rejected", "btp1_foreign_position",
+        "btp1_bad_params", "btp1_no_data", "btp1_bad_data",
+        "btp1_no_instrument", "btp1_bad_instrument", "btp1_no_mark", "btp1_bad_mark",
+    ],
+    "BTP2 · L1 前置情景（定方向）": [
+        "btp2_sc1_long_cont", "btp2_sc2_short_exh", "btp2_sc3_short_cont",
+        "btp2_sc4_long_exh", "btp2_sc2_long_exh", "btp2_sc4_short_exh",
+        "btp2_sc5_collapse",
+    ],
+    "BTP2 · L2 runbox 路径（定路径）": [
+        "btp2_form_breakout_up", "btp2_form_breakout_down",
+        "btp2_form_mid_return_yin_yang", "btp2_form_mid_return_yang_yin",
+        "btp2_form_slope_up", "btp2_form_slope_down", "btp2_sc0_undefined",
+    ],
+    "BTP2 · L3 决策 / 定价 / 离场": [
+        "btp2_dec_long", "btp2_dec_short", "btp2_bad_risk", "btp2_bad_tp",
+        "btp2_bad_vbox", "btp2_tp", "btp2_sl", "btp2+btp1_sl", "btp2+btp1_tp",
+    ],
+    "BTP2 · 扫描 / 预热": [
+        "btp2_wait", "btp2_warmup", "btp2_no_boxes", "btp2_box_atr_fail",
+        "btp2_no_runbox", "btp2_runbox_short", "btp2_amp_insufficient",
+        "btp2_bad_params", "btp2_no_data",
+    ],
+    "仓位分配 / 通用风控": ["sizer_fixed", "sizer_kelly", "hard_stop_loss"],
+}
+GROUP_OF_REASON = {
+    code: group for group, codes in REASON_GROUPS.items() for code in codes
 }
 SIDE_CN = {"long": "多", "short": "空", "-": "无方向"}
 
@@ -105,6 +219,16 @@ def reason_label(code: str) -> str:
     return f"{text}（{code}）" if text else code
 
 
+def reason_group(code: str) -> str:
+    """规则所属模块；未收录的 code 归到“其他”。"""
+    return GROUP_OF_REASON.get(code, "其他 / 未收录")
+
+
+def strategy_of_reason(code: str) -> str:
+    """按 reason 前缀判定策略归属：btp2* -> btp2，其余（含 btp2+btp1）按首段。"""
+    return "btp2" if str(code).startswith("btp2") else "btp1"
+
+
 def decision_label(key: str) -> str:
     """决策 key（symbol|side|code）-> 可读中文，保留币种与方向。"""
     parts = key.split("|")
@@ -112,6 +236,203 @@ def decision_label(key: str) -> str:
         symbol, side, code = parts
         return f"{symbol} · {SIDE_CN.get(side, side)} · {reason_label(code)}"
     return reason_label(key)
+
+
+def _reason_cells(code: str) -> str:
+    """中文说明 + English + 代码，三行同格，避免宽表挤成一列。"""
+    cn = REASON_CN.get(code) or "（未收录说明）"
+    en = REASON_EN.get(code) or ""
+    en_html = f"<div class='rc-en'>{en}</div>" if en else ""
+    return (
+        f"<div class='rc-cn'>{cn}</div>{en_html}"
+        f"<div class='rc-code'>{code}</div>"
+    )
+
+
+def build_reason_table(data: dict) -> str:
+    """平仓原因汇总：按“策略 × 平仓原因”分组，附合计行。"""
+    stats: dict[tuple[str, str], list] = {}
+    for sym_data in data.values():
+        for f in sym_data["fills"]:
+            if f[2] != 0:
+                continue
+            strat = str(f[12]) if len(f) > 12 else "btp1"
+            rec = stats.setdefault((strat, str(f[5] or "")), [0, 0.0])
+            rec[0] += 1
+            rec[1] += float(f[7] or 0.0)
+    if not stats:
+        return "<p class='note'>（本区间没有平仓成交）</p>"
+
+    total_n = sum(v[0] for v in stats.values())
+    total_net = sum(v[1] for v in stats.values())
+    rows = []
+    for (strat, code), (count, net) in sorted(
+        stats.items(), key=lambda kv: (kv[0][0], -kv[1][0], kv[0][1])
+    ):
+        cls = "pos" if net >= 0 else "neg"
+        rows.append(
+            f"<tr><td class='strat'><span class='tag tag-{strat}'>{strat.upper()}</span></td>"
+            f"<td class='wrap'>{_reason_cells(code)}</td>"
+            f"<td class='num'>{count}</td>"
+            f"<td class='num {cls}'>{net:+,.2f}</td>"
+            f"<td class='num'>{net / count:+,.2f}</td></tr>"
+        )
+    tcls = "pos" if total_net >= 0 else "neg"
+    rows.append(
+        f"<tr class='total'><td>合计</td><td>全部平仓</td>"
+        f"<td class='num'>{total_n}</td>"
+        f"<td class='num {tcls}'>{total_net:+,.2f}</td>"
+        f"<td class='num'>{total_net / total_n:+,.2f}</td></tr>"
+    )
+    return (
+        "<table class='tbl tbl-reason'><thead><tr>"
+        "<th>策略</th><th>平仓原因（中文 / English / code）</th>"
+        "<th class='num'>笔数</th><th class='num'>净盈亏 USDT</th>"
+        "<th class='num'>单笔均值</th></tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
+
+
+def build_rule_table(decision_counts: dict) -> str:
+    """规则触发汇总：按模块分组，逐条给出中文 + 英文 + code + 方向 + 次数。"""
+    stats: dict[str, dict] = {}
+    for key, count in (decision_counts or {}).items():
+        parts = str(key).split("|")
+        code = parts[-1] if parts else str(key)
+        side = parts[-2] if len(parts) >= 3 else "-"
+        rec = stats.setdefault(code, {"sides": set(), "count": 0})
+        rec["count"] += int(count or 0)
+        if side in ("long", "short"):
+            rec["sides"].add(side)
+    if not stats:
+        return "<p class='note'>（本区间没有决策记录）</p>"
+
+    top = max(v["count"] for v in stats.values()) or 1
+    ordered: list[str] = []
+    for codes in REASON_GROUPS.values():
+        ordered.extend(codes)
+    ordered.extend(sorted(set(stats) - set(ordered)))
+    rows = []
+    for group in list(REASON_GROUPS) + ["其他 / 未收录"]:
+        codes = [c for c in ordered if reason_group(c) == group and c in stats]
+        if not codes:
+            continue
+        subtotal = sum(stats[c]["count"] for c in codes)
+        rows.append(
+            f"<tr class='grp'><td colspan='5'>{group}"
+            f"<span class='grp-sum'>小计 {subtotal} 次</span></td></tr>"
+        )
+        for code in sorted(codes, key=lambda c: (-stats[c]["count"], c)):
+            sides = stats[code]["sides"]
+            if sides == {"long", "short"}:
+                side_txt = "多 / 空"
+            elif sides:
+                side_txt = SIDE_CN[next(iter(sides))]
+            else:
+                side_txt = "—"
+            count = stats[code]["count"]
+            width = max(2.0, count / top * 100.0)
+            rows.append(
+                f"<tr><td class='wrap'>{_reason_cells(code)}</td>"
+                f"<td class='side'>{side_txt}</td>"
+                f"<td class='num'>{count}</td>"
+                f"<td class='barcell'><span class='mbar' style='width:{width:.1f}%'></span></td></tr>"
+            )
+    triggered = set(stats)
+    missing = [c for c in ordered if c not in triggered and c in REASON_CN]
+    note = ""
+    if missing:
+        note = (
+            "<p class='note'>本区间未触发的规则（"
+            + str(len(missing))
+            + " 条）："
+            + "、".join(REASON_CN[c] for c in missing)
+            + "</p>"
+        )
+    return (
+        "<table class='tbl tbl-rule'><thead><tr>"
+        "<th>规则（中文 / English / code）</th><th>方向</th>"
+        "<th class='num'>触发次数</th><th class='barcell'>占比</th>"
+        "</tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+        + note
+    )
+
+
+def build_strategy_table(data: dict) -> str:
+    """按策略汇总开平仓笔数、胜负与净盈亏（策略归属看开仓 reason 前缀）。"""
+    merged: dict[str, list] = {}
+    for sym_data in data.values():
+        for strat, rec in (sym_data.get("strategyStats") or {}).items():
+            agg = merged.setdefault(strat, [0, 0, 0, 0.0])
+            for i in range(4):
+                agg[i] += rec[i]
+    if not merged:
+        return "<p class='note'>（本区间没有成交）</p>"
+    rows = []
+    for strat in ("btp1", "btp2"):
+        rec = merged.get(strat)
+        if rec is None:
+            continue
+        opens, closes, wins, net = rec
+        losses = closes - wins
+        tag = f"<span class='tag tag-{strat}'>{strat.upper()}</span>"
+        if closes:
+            avg = net / closes
+            wr = f"{wins / closes * 100:.1f}%"
+            avg_txt = f"{avg:+,.2f}"
+            cls = "pos" if net >= 0 else "neg"
+        else:
+            wr, avg_txt, cls = "—", "—", ""
+        rows.append(
+            f"<tr><td>{tag}</td><td class='num'>{opens}</td>"
+            f"<td class='num'>{closes}</td>"
+            f"<td class='num'>{wins} / {losses}</td>"
+            f"<td class='num'>{wr}</td>"
+            f"<td class='num {cls}'>{net:+,.2f}</td>"
+            f"<td class='num'>{avg_txt}</td></tr>"
+        )
+    return (
+        "<table class='tbl'><thead><tr><th>策略</th><th class='num'>开仓</th>"
+        "<th class='num'>平仓</th><th class='num'>胜 / 负</th><th class='num'>胜率</th>"
+        "<th class='num'>净盈亏 USDT</th><th class='num'>单笔均值</th>"
+        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+    )
+
+
+def build_hour_table(data: dict) -> str:
+    """小时胜率分布（按平仓成交时刻的本地小时分桶）。"""
+    hour_stats: dict[int, list] = {}
+    for sym_data in data.values():
+        for f in sym_data["fills"]:
+            if f[2] != 0:
+                continue
+            hh = datetime.datetime.fromtimestamp(f[0] / 1000).hour
+            rec = hour_stats.setdefault(hh, [0, 0.0, 0])
+            rec[0] += 1
+            net = float(f[7] or 0.0)
+            rec[1] += net
+            rec[2] += 1 if net > 0 else 0
+    if not hour_stats:
+        return "<p class='note'>（无平仓成交）</p>"
+    rows = []
+    for h in sorted(hour_stats):
+        count, total, wins = hour_stats[h]
+        avg = total / count
+        cls = "pos" if avg >= 0 else "neg"
+        rows.append(
+            f"<tr><td>{h:02d}:00</td><td class='num'>{count}</td>"
+            f"<td class='num {cls}'>{avg:+,.2f}</td>"
+            f"<td class='num'>{wins}/{count}</td>"
+            f"<td class='num'>{wins / count * 100:.1f}%</td></tr>"
+        )
+    return (
+        "<table class='tbl'><thead><tr><th>小时（本地）</th><th class='num'>笔数</th>"
+        "<th class='num'>净盈亏 USDT</th><th class='num'>胜/笔</th><th class='num'>胜率</th>"
+        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+    )
 
 
 class QuietLog:
@@ -351,29 +672,18 @@ def _is_super_down(b0: dict, b1: dict) -> bool:
     return b1["up"] >= b0["low"] + r * FIB_236 and b1["up"] < b0["low"] + r * FIB_382
 
 
-def _is_iron_floor(k0: dict, k1: dict, tol_bps: float = 5.0) -> bool:
-    avg = (float(k0["low"]) + float(k1["low"])) / 2.0
-    return avg > 0 and abs(float(k0["low"]) - float(k1["low"])) / avg * 10000.0 <= tol_bps
+def _edge_flat(a: dict, b: dict, key: str, tol_bps: float = 5.0) -> bool:
+    """相邻两箱体的同侧沿（up=上沿 / low=下沿）价差 ≤ 容差 → 走平。"""
+    avg = (float(a[key]) + float(b[key])) / 2.0
+    return avg > 0 and abs(float(a[key]) - float(b[key])) / avg * 10000.0 <= tol_bps
 
 
-def _is_iron_ceiling(k0: dict, k1: dict, tol_bps: float = 5.0) -> bool:
-    avg = (float(k0["high"]) + float(k1["high"])) / 2.0
-    return avg > 0 and abs(float(k0["high"]) - float(k1["high"])) / avg * 10000.0 <= tol_bps
+def _iron_ceiling(b1: dict, b2: dict, tol_bps: float = 5.0) -> bool:
+    return _edge_flat(b1, b2, "up", tol_bps)
 
 
-def _box_has_iron_floor(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
-    for i in range(len(bx_bars) - 1):
-        avg = (float(bx_bars[i]["low"]) + float(bx_bars[i + 1]["low"])) / 2.0
-        if avg > 0 and abs(float(bx_bars[i]["low"]) - float(bx_bars[i + 1]["low"])) / avg * 10000.0 <= tol_bps:
-            return True
-    return False
-
-def _box_has_iron_ceiling(bx_bars: list[dict], tol_bps: float = 5.0) -> bool:
-    for i in range(len(bx_bars) - 1):
-        avg = (float(bx_bars[i]["high"]) + float(bx_bars[i + 1]["high"])) / 2.0
-        if avg > 0 and abs(float(bx_bars[i]["high"]) - float(bx_bars[i + 1]["high"])) / avg * 10000.0 <= tol_bps:
-            return True
-    return False
+def _iron_floor(b1: dict, b2: dict, tol_bps: float = 5.0) -> bool:
+    return _edge_flat(b1, b2, "low", tol_bps)
 
 def _touches_from_below(bar_high: float, fib: float, tol_bps: float = 5.0) -> bool:
     return bar_high >= fib - tol_bps / 10000.0 * fib
@@ -381,40 +691,53 @@ def _touches_from_below(bar_high: float, fib: float, tol_bps: float = 5.0) -> bo
 def _touches_from_above(bar_low: float, fib: float, tol_bps: float = 5.0) -> bool:
     return bar_low <= fib + tol_bps / 10000.0 * fib
 
-def _scan_iron_bg_global(known: list[dict], tol_bps: float) -> tuple[str, dict | None]:
-    """全局前置扫描 — 完整复刻 Rust scan_iron_background。
+def _scan_iron_bg_global(known: list[dict], tol_bps: float, max_boxes: int = 5) -> tuple[str, dict | None, dict | None]:
+    """全局前置扫描（rev5.3）— 完整复刻 Rust scan_iron_background。
 
-    从最近已知箱体往前扫，直到找到：
-      rising + b1铁顶 + b2铁顶 → ("super_up", b2)
-      falling + b1铁底 + b2铁底 → ("super_down", b2)
-      停停停 → 跳过继续
-      都没找到 → ("flat", 最近的 known)
+    FIFO 排出：只看最近 max_boxes 个已知箱体，从最旧三元组往最新扫，
+    每步排出最旧箱体，保留**最近一次**命中。
+
+    铁顶/铁底只看**相邻箱体的上沿/下沿**价差（≤ tol_bps），不看箱体内部 K 线。
+
+    命中优先级：collapse → super_up（低点抬高+上沿走平）→ super_down（高点降低+下沿走平）
+                → bull_cont（低点抬高+上沿继续抬高）→ bear_cont（高点降低+下沿继续降低）
+    返回 (kind, b1, b2)：kind ∈ {super_up, super_down, bull_cont, bear_cont, collapse, flat}
     """
-    for i in range(len(known) - 1, 1, -1):
-        b0 = known[i - 2]
-        b1 = known[i - 1]
-        b2 = known[i]
+    if not known:
+        return ("flat", None, None)
 
-        b1_f, b1_c = _box_has_iron_floor(b1.get("bars", []), tol_bps), _box_has_iron_ceiling(b1.get("bars", []), tol_bps)
-        b2_f, b2_c = _box_has_iron_floor(b2.get("bars", []), tol_bps), _box_has_iron_ceiling(b2.get("bars", []), tol_bps)
+    window = known[-max_boxes:]
+    hit: tuple[str, dict, dict] | None = None
 
-        # 方向判定：三箱体连续方向
-        rising = (b1["low"] > b0["low"] and b1["up"] > b0["up"]
-                  and b2["low"] > b1["low"] and b2["up"] > b1["up"])
-        falling = (b1["low"] < b0["low"] and b1["up"] < b0["up"]
-                   and b2["low"] < b1["low"] and b2["up"] < b1["up"])
+    for i in range(2, len(window)):
+        b0 = window[i - 2]
+        b1 = window[i - 1]
+        b2 = window[i]
 
-        flat = (b1_f and b1_c) and (b2_f and b2_c)  # 停停停
+        ceil_flat = _iron_ceiling(b1, b2, tol_bps)
+        floor_flat = _iron_floor(b1, b2, tol_bps)
 
-        if flat:
-            continue
+        # 方向：低点连续抬高 / 高点连续降低
+        lows_rising = b1["low"] > b0["low"] and b2["low"] > b1["low"]
+        highs_falling = b1["up"] < b0["up"] and b2["up"] < b1["up"]
 
-        if rising and b1_c and b2_c:
-            return ("super_up", b2)
-        if falling and b1_f and b2_f:
-            return ("super_down", b2)
+        # 坍缩箱体：b1/b2 上下沿都走平（箱体重叠）
+        collapse = ceil_flat and floor_flat
 
-    return ("flat", known[-1] if known else None)
+        if collapse:
+            hit = ("collapse", b1, b2)
+        elif lows_rising and ceil_flat:
+            hit = ("super_up", b1, b2)
+        elif highs_falling and floor_flat:
+            hit = ("super_down", b1, b2)
+        elif lows_rising and b2["up"] > b1["up"]:
+            hit = ("bull_cont", b1, b2)
+        elif highs_falling and b2["low"] < b1["low"]:
+            hit = ("bear_cont", b1, b2)
+
+    if hit is not None:
+        return hit
+    return ("flat", known[-2] if len(known) >= 2 else None, known[-1])
 
 
 def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
@@ -468,9 +791,9 @@ def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
         rb_low = min(float(k0["low"]), float(k1["low"]))
         rb_up = max(float(k0["high"]), float(k1["high"]))
 
-        # === 对这个 runbox：用当时已有的 known boxes 做 scan ===
+        # === 对这个 runbox：用当时已有的 known boxes 做 scan（FIFO，最多 5 个）===
         prefix = known[: i + 2]
-        bg_kind, bg_b2 = _scan_iron_bg_global(prefix, tol_bps)
+        bg_kind, bg_b1, bg_b2 = _scan_iron_bg_global(prefix, tol_bps)
 
         # fib_base 只用于斐波那契比率计算（场景判定需要）
         if bg_b2 is not None and (bg_b2["up"] - bg_b2["low"]) > 0:
@@ -490,33 +813,22 @@ def build_btp2_boxes(bars: list[dict], tol_bps: float = 5.0) -> list[list]:
         kind = -1
         label = ""
 
-        if bg_kind == "super_up":
-            rb_down_fib50 = rb_low < fib500
-            never_touch_786 = rb_up < fib786 - tol_frac * fib786
-            if rb_down_fib50 or never_touch_786:
-                kind = KIND_BTP2_SC2
-                label = "二·多衰竭"
-
-        if kind < 0 and bg_kind == "super_down":
-            top_blocked = rb_up < fib786 - tol_frac * fib786
-            going_down = float(k1["close"]) < float(k0["open"]) or rb_low < float(k0["low"])
-            if top_blocked and going_down:
-                kind = KIND_BTP2_SC4
-                label = "四·空衰竭"
-
-        if kind < 0:
-            touch_786 = _touches_from_below(rb_up, fib786, tol_bps)
-            cb_ok = rb_low >= fib500
-            if touch_786 and cb_ok:
-                kind = KIND_BTP2_SC1
-                label = "一·多延续"
-
-        if kind < 0:
-            touch_236 = _touches_from_above(rb_low, fib236, tol_bps)
-            rb_ok = rb_up <= fib500
-            if touch_236 and rb_ok:
-                kind = KIND_BTP2_SC3
-                label = "三·空延续"
+        # rev5.2：场景只由前置 b2 结论得出（L1），不做兜底、不看 runbox 形态
+        if bg_kind == "collapse":
+            kind = KIND_BTP2_SC5
+            label = "五·坍缩箱体"
+        elif bg_kind == "bull_cont":
+            kind = KIND_BTP2_SC1
+            label = "一·多延续"
+        elif bg_kind == "super_down":
+            kind = KIND_BTP2_SC2
+            label = "二·空衰竭"
+        elif bg_kind == "bear_cont":
+            kind = KIND_BTP2_SC3
+            label = "三·空延续"
+        elif bg_kind == "super_up":
+            kind = KIND_BTP2_SC4
+            label = "四·多衰竭"
 
         if kind >= 0:
             # ★ 关键修复：画框用实际 5min 箱体的 up/low，而不是 fib_base 的 up/low ★
@@ -676,6 +988,115 @@ def aggregate(bars: list[dict], tf_ms: int) -> list[list]:
     return rows
 
 
+def build_sltp_kind(code: str) -> str:
+    """止损/止盈/保本委托归类：'' 表示不是 SL/TP 委托。"""
+    code = str(code or "")
+    if code.endswith("_sl_be"):
+        return "be"
+    if code.endswith("_sl"):
+        return "sl"
+    if code.endswith("_tp"):
+        return "tp"
+    return ""
+
+
+def decision_window(boxes: list[list], ts: int, strat: str) -> tuple[int, int]:
+    """该笔开仓所依据的决策箱体 x 区间 [箱体起, 箱体止 + 7 根]，用于把决策线画回对应箱体。
+
+    优先同策略箱体：BTP2 取 runbox 内部命中的箱体，BTP1 取箱体收盘后监控窗口命中的箱体。
+    找不到时退化为开仓时刻起 1 根 K 线的窄区间。
+    """
+    best = None
+    for bx in boxes:
+        kind = int(bx[4])
+        if kind == KIND_NONE:
+            continue
+        if (kind >= KIND_BTP2_SC1) != (strat == "btp2"):
+            continue
+        if strat == "btp2":
+            hit = bx[0] <= ts <= bx[1]
+        else:
+            hit = bx[1] <= ts <= bx[1] + 7 * BAR_MS
+        if hit and (best is None or bx[0] > best[0]):
+            best = bx
+    if best is None:
+        return ts, ts + BOX_MS
+    return int(best[0]), int(best[1]) + 7 * BAR_MS
+
+
+def build_order_lines(
+    sym_fills: list[dict],
+    sym_orders: list[dict] | None,
+    chart_end: int,
+    boxes: list[list] | None = None,
+) -> list[list]:
+    """把每笔持仓区间内实际挂出的 SL/TP/保本委托整理成横线段。
+
+    返回 [ts_start, ts_end, price, kind, strategy, reason, t0, win_start, win_end]：
+    - 每条 reduce_only 委托只归属一笔持仓（时间区间包含它、且开仓时刻最新的一笔），
+      避免同一委托被多笔同向持仓重复计入；
+    - 每笔持仓每类（sl/tp/be）只保留决策后**第一次**挂出的价格，移动止损/追价重挂不重复画线；
+    - ts_end 取该笔持仓的平仓时刻（未平仓取图表末端）；
+    - win_start/win_end 为该决策所依据箱体的 x 区间，图上按该区间截断绘制。
+    """
+    cycles: list[tuple[dict | None, dict | None]] = []
+    opens: dict[str, list[dict]] = {}
+    for f in sym_fills:
+        side = str(f.get("side") or "")
+        if not f.get("reduce_only"):
+            opens.setdefault(side, []).append(f)
+        else:
+            stack = opens.get(side) or []
+            cycles.append((stack.pop() if stack else None, f))
+    for stack in opens.values():
+        for op in stack:
+            cycles.append((op, None))
+
+    # 按 side 建持仓区间，t0 升序；归属时从最新开仓往回找。
+    by_side: dict[str, list[tuple[int, int, dict, dict | None]]] = {}
+    for op, cl in cycles:
+        if op is None:
+            continue
+        t0 = int(op["ts_ms"])
+        t1 = int(cl["ts_ms"]) if cl is not None else int(chart_end)
+        by_side.setdefault(str(op.get("side") or ""), []).append((t0, t1, op, cl))
+    for lst in by_side.values():
+        lst.sort(key=lambda c: c[0])
+
+    lines: dict[tuple, list] = {}
+    for o in sym_orders or []:
+        if bool(o.get("reduce_only")) is False:
+            continue
+        kind = build_sltp_kind(str(o.get("reason") or ""))
+        if not kind:
+            continue
+        price = float(o.get("price") or 0.0)
+        if price <= 0:
+            continue
+        ts = int(o.get("ts_ms") or 0)
+        side = str(o.get("side") or "")
+        owner = None
+        for t0, t1, op, cl in reversed(by_side.get(side) or []):
+            if t0 - BAR_MS <= ts <= t1:
+                owner = (t0, t1, op)
+                break
+        if owner is None:
+            continue
+        t0, t1, op = owner
+        strat = strategy_of_reason(str(op.get("reason") or ""))
+        key = (t0, side, kind)  # 每笔持仓每类委托只留第一次挂出
+        rec = lines.get(key)
+        reason = str(o.get("reason") or "")
+        if rec is None:
+            win = decision_window(boxes or [], t0, strat)
+            lines[key] = [ts, t1, price, kind, strat, reason, t0, win[0], win[1]]
+        elif ts < rec[0]:
+            rec[0] = ts
+            rec[2] = price
+            rec[5] = reason
+    return sorted(lines.values(), key=lambda r: (r[0], r[2]))
+
+
 def build_symbol_data(
     symbol: str,
     raw_bars: list[dict],
@@ -683,6 +1104,7 @@ def build_symbol_data(
     start_ms: int,
     end_ms: int,
     params: dict,
+    orders: list[dict] | None = None,
 ) -> dict:
     all_bars = [b for b in raw_bars if int(b["ts_ms"]) <= end_ms]
     all_bars.sort(key=lambda b: int(b["ts_ms"]))
@@ -694,6 +1116,7 @@ def build_symbol_data(
         [f for f in fills if f.get("symbol") == symbol],
         key=lambda f: int(f["ts_ms"]),
     )
+    sym_orders = [o for o in (orders or []) if o.get("symbol") == symbol]
     entry_fills = [f for f in sym_fills if not f.get("reduce_only")]
     boxes = build_boxes(bars, params, entry_fills)
     # BTP2 候选箱体（Python 侧独立实现，用于可视化核对趋势判定）
@@ -704,51 +1127,94 @@ def build_symbol_data(
         pass
 
     def entry_kind(ts: int) -> int:
+        """开仓归属箱体 kind：BTP1 命中箱体收盘后的监控窗口，BTP2 命中 runbox 内部。"""
         best = None
         for bx in boxes:
-            box_end = bx[0] + BOX_MS
-            if box_end <= ts <= box_end + 7 * BAR_MS:
-                if best is None or bx[0] > best[0]:
-                    best = bx
+            kind = int(bx[4])
+            if kind == KIND_NONE:
+                continue
+            if kind >= KIND_BTP2_SC1:
+                hit = bx[0] <= ts <= bx[1]
+            else:
+                hit = bx[1] <= ts <= bx[1] + 7 * BAR_MS
+            if hit and (best is None or bx[0] > best[0]):
+                best = bx
         return int(best[4]) if best is not None else KIND_NONE
+
+    # 按 (symbol, side) 配对开平仓：多空可同时持仓，不能只用一个 opened 变量。
+    cycles: list[tuple[dict, dict | None]] = []
+    opens: dict[str, list[dict]] = {}
+    for f in sym_fills:
+        side = str(f.get("side") or "")
+        if not f.get("reduce_only"):
+            opens.setdefault(side, []).append(f)
+        else:
+            stack = opens.get(side) or []
+            cycles.append((stack.pop() if stack else None, f))
+    chart_end = int(bars[-1]["ts_ms"]) if bars else end_ms
+    for stack in opens.values():
+        for op in stack:
+            cycles.append((op, None))
 
     links = []
     close_net: dict[int, float] = {}
-    opened = None
-    for f in sym_fills:
-        if not f.get("reduce_only"):
-            opened = f
-        elif opened is not None:
+    for op, cl in cycles:
+        if op is None:
+            continue
+        if cl is None:
+            end_ts = chart_end
+            net = 0.0
+        else:
+            end_ts = int(cl["ts_ms"])
             net = (
-                float(f.get("pnl") or 0.0)
-                - float(opened.get("fee") or 0.0)
-                - float(f.get("fee") or 0.0)
+                float(cl.get("pnl") or 0.0)
+                - float(op.get("fee") or 0.0)
+                - float(cl.get("fee") or 0.0)
             )
-            links.append(
-                [
-                    int(opened["ts_ms"]),
-                    int(f["ts_ms"]),
-                    float(opened.get("price") or 0.0),
-                    net,
-                ]
-            )
-            close_net[int(f["ts_ms"])] = net
-            opened = None
-    # 未平仓也画一条真实委托价横线，终点取图表最后一根。
-    if opened is not None:
-        end_ts = int(bars[-1]["ts_ms"]) if bars else int(opened["ts_ms"])
+            close_net[int(cl["ts_ms"])] = net
         links.append(
-            [
-                int(opened["ts_ms"]),
-                end_ts,
-                float(opened.get("price") or 0.0),
-                0.0,
-            ]
+            [int(op["ts_ms"]), end_ts, float(op.get("price") or 0.0), net]
         )
 
+    # 每笔持仓的实际委托线（止损 / 止盈 / 保本），来自回测的 orders 明细。
+    order_lines = build_order_lines(sym_fills, sym_orders, chart_end, boxes)
+
+    # 策略归属：按开仓 reason 前缀判定，平仓继承其开仓策略。
+    strategy_stats: dict[str, list] = {}
+    last_open: dict[str, dict] = {}
+    for f in sym_fills:
+        side = str(f.get("side") or "")
+        is_open = not f.get("reduce_only")
+        if is_open:
+            strat = strategy_of_reason(str(f.get("reason") or ""))
+            last_open[side] = f
+        else:
+            op = last_open.get(side)
+            strat = strategy_of_reason(
+                str((op or {}).get("reason") or f.get("reason") or "")
+            )
+        rec = strategy_stats.setdefault(strat, [0, 0, 0, 0.0])
+        if is_open:
+            rec[0] += 1
+        else:
+            rec[1] += 1
+            net = close_net.get(int(f["ts_ms"]), 0.0)
+            rec[3] += net
+            if net > 0:
+                rec[2] += 1
+
     fill_rows = []
+    last_open = {}
     for f in sym_fills:
         is_open = not f.get("reduce_only")
+        side = str(f.get("side") or "")
+        reason = str(f.get("reason") or "")
+        if is_open:
+            strat = strategy_of_reason(reason)
+            last_open[side] = f
+        else:
+            op = last_open.get(side)
+            strat = strategy_of_reason(str((op or {}).get("reason") or reason))
         raw_ts = int(f["ts_ms"])
         # 开仓标记用入场 K 线开盘时刻，避免报告视觉上晚 1 分钟。
         ts = int(f.get("opened_ms") or raw_ts) if is_open else raw_ts
@@ -758,20 +1224,24 @@ def build_symbol_data(
         notional = size * price
         margin = notional / lev if lev > 0 else 0
         signals = str(f.get("signals") or "")
+        # [13] 该笔开仓所依据的决策箱体区间（图上把入场价线画回该箱体）
+        win = decision_window(boxes, ts, strat) if is_open else None
         fill_rows.append(
             [
                 ts,
-                str(f.get("side") or ""),
+                side,
                 1 if is_open else 0,
                 price,
                 float(f.get("pnl") or 0.0),
-                str(f.get("reason") or ""),
+                reason,
                 entry_kind(raw_ts) if is_open else -1,
                 close_net.get(raw_ts, 0.0) if not is_open else 0.0,
                 size,       # [8] 合约张数/币数量
                 notional,   # [9] 名义金额 USDT
                 margin,     # [10] 保证金 USDT
-                signals,    # [11] 来源 "btp1" / "btp2" / "btp2+btp1"
+                signals,    # [11] 触发信号 id 列表
+                strat,      # [12] 策略归属 btp1 / btp2
+                list(win) if win else None,  # [13] 决策箱体区间 [起, 止]
             ]
         )
 
@@ -820,6 +1290,8 @@ def build_symbol_data(
         "boxes": boxes,
         "gravity": build_gravity(all_bars, start_ms, end_ms, params),
         "fills": fill_rows,
+        "orderLines": order_lines,
+        "strategyStats": strategy_stats,
         "links": links,
         "ind": indicators,
         "start": int(bars[0]["ts_ms"]) if bars else start_ms,
@@ -904,7 +1376,7 @@ def equity_svg(result: dict) -> str:
 
 
 HTML_TEMPLATE = r"""<!doctype html><html lang='zh'><head><meta charset='utf-8'>
-<title>BTP1 回测 · 箱体分类 + 重力箱体 + RSI/KDJ</title>
+<title>回测报告 · 箱体分类 + 重力箱体 + RSI/KDJ</title>
 <style>
 :root{color-scheme:light}
 body{margin:0;padding:20px;background:#f8fafc;color:#0f172a;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}
@@ -939,8 +1411,26 @@ th,td{border-bottom:1px solid #eef2f7;padding:5px 8px;text-align:right}th{color:
 td:first-child{text-align:left}
 .note{font-size:11px;color:#64748b;margin-top:8px}
 .muted{color:#cbd5e1!important;font-style:italic}
+/* ---- 汇总表：可换行 + 悬停高亮 + 分组行 ---- */
+.tbl tbody tr:hover{background:#f8fbff}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl .wrap{text-align:left;white-space:normal;min-width:340px;line-height:1.45}
+.tbl .rc-cn{color:#0f172a;font-weight:600}
+.tbl .rc-en{color:#94a3b8;font-size:11px;margin-top:1px}
+.tbl .rc-code{color:#64748b;font-size:10.5px;font-family:ui-monospace,Consolas,monospace;margin-top:1px}
+.tbl tr.grp td{background:#f1f5f9;color:#334155;font-weight:700;text-align:left;border-top:1px solid #e2e8f0}
+.tbl tr.grp .grp-sum{float:right;font-weight:500;color:#64748b;font-size:11px}
+.tbl tr.total td{background:#f8fafc;font-weight:700;border-top:2px solid #e2e8f0}
+.tbl .side{color:#475569;text-align:center}
+.tbl .barcell{width:130px;padding-right:12px}
+.tbl .mbar{display:block;height:7px;border-radius:4px;background:linear-gradient(90deg,#93c5fd,#2563eb)}
+.tbl-reason .strat{white-space:nowrap}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;letter-spacing:.3px}
+.tag-btp1{background:#e0f2fe;color:#0369a1}.tag-btp2{background:#fce7f3;color:#be185d}
+.strat-chips{display:inline-flex;gap:6px;align-items:center}
+.strat-chip{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid #e2e8f0;background:#f8fafc;color:#475569}
 </style></head><body>
-<h1>BTP1 回测 · __TITLE__</h1>
+<h1>回测报告 · __TITLE__</h1>
 <div class='sub'>__SUBTITLE__</div>
 <div class='stats'>__STATS__</div>
 <section class='panel'><div class='head'><h2>权益曲线</h2><span class='stat-line'>逐根 1m 结算（含未实现盈亏）· 虚线=起始权益</span></div>__EQUITY__</section>
@@ -950,29 +1440,30 @@ td:first-child{text-align:left}
   <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破（BTP1）</span>
   <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿（BTP1）</span>
   <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号（底层永远显示）</span>
-  <span><i class='sq' style='border-color:#22c55e;background:rgba(34,197,94,.10)'></i>BTP2·一·多延续（触 fib78.6% + 回调守 50~61.8）</span>
-  <span><i class='sq' style='border-color:#e11d48;background:rgba(225,29,72,.10)'></i>BTP2·二·多衰竭（前置涨停停 + fib50 破 或 未触 fib78.6）</span>
-  <span><i class='sq' style='border-color:#64748b;background:rgba(100,116,139,.10)'></i>BTP2·三·空延续（触 fib23.6% + 反弹守 38.2~50）</span>
-  <span><i class='sq' style='border-color:#0891b2;background:rgba(8,145,178,.10)'></i>BTP2·四·空衰竭（前置跌停停 + fib78.6 未突破）</span>
+  <span><i class='sq' style='border-color:#22c55e;background:rgba(34,197,94,.10)'></i>BTP2·一·多延续（三箱体抬高、无铁顶 → 多）</span>
+  <span><i class='sq' style='border-color:#e11d48;background:rgba(225,29,72,.10)'></i>BTP2·二·空衰竭（三箱体下跌 + 铁底 → 多）</span>
+  <span><i class='sq' style='border-color:#64748b;background:rgba(100,116,139,.10)'></i>BTP2·三·空延续（三箱体下跌、无铁底 → 空）</span>
+  <span><i class='sq' style='border-color:#0891b2;background:rgba(8,145,178,.10)'></i>BTP2·四·多衰竭（三箱体抬高 + 铁顶 → 空）</span>
   <b>重力节点</b>
   <span><i class='sq' style='border-color:#db2777;background:rgba(219,39,119,.06)'></i>前两根已收盘 15m 合并大箱体</span>
   <b>标记</b>
   <span><i class='tri'></i>开仓（按箱体类型着色）</span>
   <span><i class='sq' style='border-color:#16a34a;border-style:dashed'></i>开仓委托价（多绿/空红虚线）</span>
-  <span><i class='sq' style='border-color:#f97316;border-style:dashed'></i>预设止损/止盈（橙虚线）</span>
+  <span><i class='sq' style='border-color:#ef4444;border-style:dashed'></i>止损委托线</span>
+  <span><i class='sq' style='border-color:#10b981;border-style:dashed'></i>止盈委托线</span>
+  <span><i class='sq' style='border-color:#3b82f6;border-style:dashed'></i>保本止损线</span>
   <span><i class='sq' style='border-color:#2563eb;border-style:solid'></i>决策修正离场线（彩色实线）</span>
   <span><i class='dot' style='background:#16a34a'></i>止盈</span>
   <span><i class='dot' style='background:#dc2626'></i>止损</span>
   <span><i class='dot' style='background:#2563eb'></i>保本</span>
   <span><i class='dot' style='background:#f59e0b'></i>指标离场</span>
-  <span><i class='dot' style='background:#7c3aed'></i>Runner 极值</span>
-  <span><i class='dot' style='background:#92400e'></i>Runner 停滞</span>
 </div>
 __PANELS__
-<section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
-<section class='panel'><div class='head'><h2>规则触发汇总</h2></div>__SUMMARY_TABLE__</section>
+<section class='panel'><div class='head'><h2>策略汇总</h2><span class='stat-line'>策略归属按开仓 reason 前缀判定；净盈亏 = 毛盈亏 − 开/平手续费</span></div>__STRATEGY_TABLE__</section>
+<section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>按“策略 × 平仓原因”分组，净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
+<section class='panel'><div class='head'><h2>规则触发汇总</h2><span class='stat-line'>全部决策规则（中文 / English / code），按模块分组，未触发的规则列在表尾</span></div>__SUMMARY_TABLE__</section>
 <section class='panel'><div class='head'><h2>小时胜率分布</h2><span class='stat-line'>按平仓成交时刻的本地小时分桶，净盈亏 = 毛盈亏 − 平仓手续费</span></div>__HOUR_TABLE__</section>
-<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/末根破沿按 Rust btp1 同口径分类，开仓箱体加粗。BTP2 四种入场场景（多延续/空衰减/空延续/多衰减）按 Rust btp2.detect_entry 同口径判定（runbox 只用 k0/k1，不泄露 future data）。5m 底层箱体永远显示，不受策略开关影响。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
+<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/末根破沿按 Rust btp1 同口径分类。BTP2 只按 L1 前置情景着色（一·多延续 / 二·空衰竭 / 三·空延续 / 四·多衰竭）。5m 底层箱体永远显示，不受策略开关影响。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；红/绿/蓝虚线分别是该笔持仓实际挂出的止损/止盈/保本委托价。所有决策线（开仓价 + 止损/止盈/保本）只画在做出该决策的箱体范围内（箱体起 → 箱体收盘后 7 根）；每笔持仓每类委托只显示决策后第一次挂出的价格，移动止损/追价重挂不重复画线，悬停可看首次挂出时刻与持仓结束时刻。勾选 BTP1 / BTP2 开关后，只显示该策略的箱体、开平仓标记与止损止盈委托线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
 <script>
 const DATA=__DATA__;
 const STATE={};
@@ -981,7 +1472,9 @@ const KIND_NONE=3;
 const KIND_COLORS=['#0ea5e9','#f59e0b','','#94a3b8','#0d9488','','','','','',
   '#22c55e','#e11d48','#64748b','#0891b2'];
 const KIND_CN=['严格突破','近突破','','无信号','末根破沿','','','','','',
-  '一·多延续','二·多衰竭','三·空延续','四·空衰竭'];
+  '一·多延续','二·空衰竭','三·空延续','四·多衰竭'];
+const SLTP_COLORS={sl:'#ef4444',tp:'#10b981',be:'#3b82f6'};
+const SLTP_DASH={sl:'5 3',tp:'5 3',be:'2 4'};
 const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
   btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
@@ -999,31 +1492,6 @@ function clampWin(sym){
 }
 function line(parts,x1,y1,x2,y2,stroke,w,dash,op){parts.push('<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+stroke+'" stroke-width="'+(w||1)+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' opacity="'+(op==null?1:op)+'"/>')}
 function text(parts,x,y,s,anchor,fill,size,weight){parts.push('<text x="'+x+'" y="'+y+'" text-anchor="'+(anchor||'middle')+'" font-size="'+(size||10)+'" fill="'+(fill||'#94a3b8')+'"'+(weight?' font-weight="'+weight+'"':'')+'>'+s+'</text>')}
-function presetFor(d,entryTs,side,entryPx,reason){
-  let best=null;
-  for(const bx of d.boxes){if(bx[1]<=entryTs&&entryTs<=bx[1]+7*60000){if(!best||bx[0]>best[0])best=bx}}
-  if(!best)return null;
-  let bi=-1;
-  if(reason==='btp1_touch_entry'){
-    // 两触入场：K 线本身不是收盘突破，止损取入场前一根的 low/high。
-    bi=lowerBound(d.bars,entryTs)-1;
-  }else{
-    for(let i=lowerBound(d.bars,best[1]);i<d.bars.length&&d.bars[i][0]<=entryTs;i++){
-      const c=d.bars[i][4];
-      if((side==='long'&&c>best[2])||(side==='short'&&c<best[3])){bi=i;break}
-    }
-  }
-  if(bi<0||bi>=d.bars.length)return null;
-  let stop=side==='long'?d.bars[bi][3]:d.bars[bi][2];
-  if((side==='long'&&entryPx<=stop)||(side==='short'&&entryPx>=stop)){if(bi>0)stop=side==='long'?d.bars[bi-1][3]:d.bars[bi-1][2]}
-  const r=Math.abs(entryPx-stop);if(!(r>0))return null;
-  return {stop:stop,tp:side==='long'?entryPx+1.5*r:entryPx-1.5*r,boxStart:best[0]};
-}
-function beTriggerTs(d,entryTs,closeTs,side,entryPx,r){
-  const i0=lowerBound(d.bars,entryTs),i1=lowerBound(d.bars,closeTs);
-  for(let i=i0;i<i1;i++){if(side==='long'?d.bars[i][2]>=entryPx+1.2*r:d.bars[i][3]<=entryPx-1.2*r)return d.bars[i][0]}
-  return null;
-}
 function modStartTs(d,closeTs){
   const ci=Math.max(0,Math.min(lowerBound(d.bars,closeTs)-1,d.bars.length-1));
   return d.bars[Math.max(0,ci-2)][0];
@@ -1039,6 +1507,7 @@ function render(sym){
   let lo=Infinity,hi=-Infinity,vmax=0;
   for(const b of vis){lo=Math.min(lo,b[3]);hi=Math.max(hi,b[2]);vmax=Math.max(vmax,b[5])}
   for(const f of d.fills){if(f[0]>=ws0&&f[0]<we0){lo=Math.min(lo,f[3]);hi=Math.max(hi,f[3])}}
+  for(const ol of (d.orderLines||[])){if(ol[1]>=ws0&&ol[0]<we0){lo=Math.min(lo,ol[2]);hi=Math.max(hi,ol[2])}}
   for(const bx of d.boxes){if(!s.show[bx[4]])continue;if(bx[1]<ws0||bx[0]>=we0)continue;lo=Math.min(lo,bx[3]);hi=Math.max(hi,bx[2])}
   if(s.grav){for(const g of d.gravity){if(g[1]<ws0||g[0]>=we0)continue;lo=Math.min(lo,g[3]);hi=Math.max(hi,g[2])}}
   const pad=(hi-lo)*0.04||hi*0.001;lo-=pad;hi+=pad;
@@ -1148,55 +1617,62 @@ function render(sym){
       }
     }
   }
+  // ====== 策略级筛选：勾选 BTP1 / BTP2 决定该策略的开平仓与委托线是否显示 ======
+  const stratOn=f=>!!(f&&(f[12]==='btp2'?s.btp2:s.btp1));
+  // 决策线统一画在“做出该决策的箱体”范围内：ol[7]/ol[8] = 箱体起 / 箱体止+7 根。
+  // 不再按整段持仓铺线，避免多条线横穿全图分不清归属。
+  const winX=(a,b)=>{const x1=Math.max(tx(a),L),x2=Math.min(tx(b),L+PW);return [x1,x2]};
+  const sltpLast={};
+  for(const ol of (d.orderLines||[])){
+    const key=ol[6]+'|'+ol[3];
+    if(!sltpLast[key]||ol[0]>sltpLast[key][0])sltpLast[key]=ol;
+  }
+  for(const ol of (d.orderLines||[])){
+    const t0=ol[0],t1=ol[1],px=ol[2],kind=ol[3],strat=ol[4],code=ol[5];
+    const wa=ol[7]==null?t0:ol[7],wb=ol[8]==null?t1:ol[8];
+    if(strat==='btp2'?!s.btp2:!s.btp1)continue;
+    if(wb<ws0||wa>=we0)continue;
+    const [x1,x2]=winX(wa,wb);
+    if(x2<=x1)continue;
+    const isLast=sltpLast[ol[6]+'|'+kind]===ol;
+    const col=SLTP_COLORS[kind]||'#64748b',tag=kind==='sl'?'SL':kind==='tp'?'TP':'BE';
+    const kindCn=kind==='sl'?'止损':kind==='tp'?'止盈':'保本';
+    parts.push('<g><title>'+kindCn+'（决策后首次挂出）'+fmtP(px)+' · 决策箱体 '+fmtTime(wa)+'~'+fmtTime(wb)+' · 挂出 '+fmtTime(t0)+'，持仓至 '+fmtTime(t1)+' · '+code+'</title>');
+    line(parts,x1,y(px),x2,y(px),col,isLast?2.2:1.4,SLTP_DASH[kind]||'5 3',isLast?0.95:0.7);
+    if(x2-x1>14)parts.push('<text x="'+(x2-1)+'" y="'+(y(px)+(kind==='sl'?-3:10))+'" text-anchor="end" font-size="8.5" font-weight="700" fill="'+col+'" stroke="#fff" stroke-width="2" paint-order="stroke">'+tag+'</text>');
+    parts.push('</g>');
+  }
   for(const lk of d.links){
     const ot=lk[0],ct=lk[1],pr=lk[2];
     if(ct<ws0||ot>=we0)continue;
     const cf0=d.fills.find(f=>f[0]===ct&&f[2]===0);
     // 开仓 fill 的时间戳可能是该根开盘，链接里存的是成交时刻，允许 1 根内的偏移。
     const of0=d.fills.find(f=>f[2]===1&&f[0]<=ot&&ot-f[0]<=180000&&Math.abs(f[3]-pr)<1e-6);
-    const side=cf0?cf0[1]:(of0?of0[1]:'long'),ecol=side==='long'?'#16a34a':'#dc2626';
-    const ef=of0;
-    const startTs=ef?ef[0]:ot;
-    parts.push('<g><title>'+fmtTime(startTs)+' 开仓委托价 '+fmtP(pr)+' · '+(side==='long'?'多':'空')+'</title><line x1="'+tx(startTs)+'" x2="'+tx(ct)+'" y1="'+y(pr)+'" y2="'+y(pr)+'" stroke="'+ecol+'" stroke-width="2.2" stroke-dasharray="6 3" opacity="0.95"/></g>');
-    const ps=ef?presetFor(d,startTs,side,pr,ef[5]):null;
-    if(ps){
-      const x1=Math.max(tx(startTs),L),x2=Math.min(tx(ct),L+PW);
-      if(x2>x1){
-        line(parts,x1,y(ps.stop),x2,y(ps.stop),'#f97316',2,'6 4',0.9);
-        line(parts,x1,y(ps.tp),x2,y(ps.tp),'#f97316',2,'6 4',0.9);
-        if(x2-x1>40){text(parts,x2-2,y(ps.stop)-4,'SL','end','#c2410c',9,'700');text(parts,x2-2,y(ps.tp)+10,'TP','end','#c2410c',9,'700')}
-      }
-    }
+    if(!stratOn(cf0||of0))continue;
+    const side=cf0?cf0[1]:(of0?of0[1]:'long');
     const cf=cf0;
-    if(cf&&cf[5]&&cf[5]!=='btp1_tp'&&cf[5]!=='btp1_sl'){
+    // 止盈/止损成交已有委托线，不重复画决策修正线。
+    if(cf&&cf[5]&&!cf[5].endsWith('_tp')&&!cf[5].endsWith('_sl')){
       const mcol=EXIT_COLORS[cf[5]]||'#64748b';
       let start=modStartTs(d,ct),mpx=cf[3];
-      if(ps&&(cf[5]==='btp1_sl_be'||cf[5]==='btp1_be_exit')){
+      if(cf[5]==='btp1_sl_be'||cf[5]==='btp1_be_exit'){
         mpx=side==='long'?pr*1.003:pr*0.997;
-        const bt=beTriggerTs(d,startTs,ct,side,pr,Math.abs(pr-ps.stop));
-        if(bt)start=bt;
       }
       const mx1=Math.max(tx(start),L),mx2=Math.min(tx(ct),L+PW);
       if(mx2>mx1)line(parts,mx1,y(mpx),mx2,y(mpx),mcol,2.6,null,0.95);
     }
   }
-  // 每笔开仓单独补画委托价 + 预设 SL/TP，保证 stacking / 未平仓也能看见。
+  // 每笔开仓的委托价线：同样只画在做出该决策的箱体上（f[13] = [箱体起, 箱体止+7 根]）。
   for(const f of d.fills){
-    if(f[2]!==1)continue;
-    const ot=f[0],side=f[1],pr=f[3];
-    let ct=d.end;
-    for(const g of d.fills){if(g[2]===0&&g[1]===side&&g[0]>=ot){ct=g[0];break}}
-    if(ct<ws0||ot>=we0)continue;
+    if(f[2]!==1||!stratOn(f))continue;
+    const ot=f[0],side=f[1],pr=f[3],win=f[13]||[ot,ot+300000];
+    if(win[1]<ws0||win[0]>=we0)continue;
+    const [x1,x2]=winX(win[0],win[1]);
+    if(x2<=x1)continue;
     const ecol=side==='long'?'#16a34a':'#dc2626';
-    parts.push('<line x1="'+tx(ot)+'" x2="'+tx(ct)+'" y1="'+y(pr)+'" y2="'+y(pr)+'" stroke="'+ecol+'" stroke-width="2.2" stroke-dasharray="6 3" opacity="0.95"/>');
-    const ps=presetFor(d,ot,side,pr,f[5]);
-    if(ps){
-      const x1=Math.max(tx(ot),L),x2=Math.min(tx(ct),L+PW);
-      if(x2>x1){
-        line(parts,x1,y(ps.stop),x2,y(ps.stop),'#f97316',2,'6 4',0.75);
-        line(parts,x1,y(ps.tp),x2,y(ps.tp),'#f97316',2,'6 4',0.75);
-      }
-    }
+    parts.push('<g><title>'+fmtTime(ot)+' 开仓 '+fmtP(pr)+' · '+(side==='long'?'多':'空')+' · 决策箱体 '+fmtTime(win[0])+'~'+fmtTime(win[1])+'</title>');
+    line(parts,x1,y(pr),x2,y(pr),ecol,2.2,'6 3',0.95);
+    parts.push('</g>');
   }
   for(const b of vis){const ts=b[0],o=b[1],h=b[2],l=b[3],c=b[4],v=b[5];const up=c>=o;
     const col=up?'#16a34a':'#dc2626',xc=tx(ts+tfMs/2);
@@ -1207,12 +1683,14 @@ function render(sym){
     parts.push('<rect x="'+(xc-bw/2)+'" y="'+(VB+VH-vh)+'" width="'+bw+'" height="'+vh+'" fill="'+col+'" opacity="0.25"/>');
   }
   for(const f of d.fills){const ts=f[0],side=f[1],open=f[2],price=f[3],pnl=f[4],reason=f[5],kind=f[6],net=f[7];
-    const size=f[8]||0,notional=f[9]||0,margin=f[10]||0,src=f[11]||'';
+    const size=f[8]||0,notional=f[9]||0,margin=f[10]||0,src=f[11]||'',strat=f[12]||'btp1';
     if(ts<ws0||ts>=we0)continue;
+    if(!stratOn(f))continue;
     const xc=tx(ts+30000),yy=y(price);
-    const srcTag=src?(' ['+src+']'):'';
+    const stratTag=' ['+strat.toUpperCase()+']';
+    const srcTag=src?(' 信号='+src):'';
     const moneyTag=open?(' 名义='+notional.toFixed(0)+'U 保证金='+margin.toFixed(0)+'U 数量='+size.toFixed(2)):'';
-    const tip=fmtTime(ts)+' '+(open?'开仓':'平仓')+' '+side+srcTag+' 价'+fmtP(price)+moneyTag+(open?'':' 毛盈亏'+pnl.toFixed(2)+' 净盈亏'+Number(net||0).toFixed(2))+' '+reason;
+    const tip=fmtTime(ts)+' '+(open?'开仓':'平仓')+' '+side+stratTag+srcTag+' 价'+fmtP(price)+moneyTag+(open?'':' 毛盈亏'+pnl.toFixed(2)+' 净盈亏'+Number(net||0).toFixed(2))+' '+reason;
     if(open){const up=side==='long';const col=KIND_COLORS[kind>=0?kind:3];const ay=y(price)+(up?12:-12);
       const pts=up?[(xc)+','+(ay-7),(xc-7)+','+(ay+7),(xc+7)+','+(ay+7)]:[(xc)+','+(ay+7),(xc-7)+','+(ay-7),(xc+7)+','+(ay-7)];
       parts.push('<g><title>'+tip+'</title><polygon points="'+pts.join(' ')+'" fill="'+col+'" stroke="#fff" stroke-width="1"/>');
@@ -1220,14 +1698,12 @@ function render(sym){
       const mTag=margin>=1000?(margin/1000).toFixed(1)+'kU':margin.toFixed(0)+'U';
       const mx=xc+9, my=up?ay-10:ay+16;
       parts.push('<text x="'+mx+'" y="'+my+'" font-size="9" font-weight="700" fill="'+col+'" stroke="#fff" stroke-width="2" paint-order="stroke">'+mTag+'</text>');
-      // 来源小标签
-      if(src){
-        const sx=mx, sy=my+(up?9:-9);
-        parts.push('<text x="'+sx+'" y="'+sy+'" font-size="7" fill="#64748b">'+src+'</text>');
-      }
+      // 策略来源标签：BTP1 蓝 / BTP2 粉
+      const sx=mx, sy=my+(up?9:-9);
+      parts.push('<text x="'+sx+'" y="'+sy+'" font-size="7" font-weight="700" fill="'+(strat==='btp2'?'#be185d':'#0369a1')+'">'+strat.toUpperCase()+'</text>');
       parts.push('</g>');
     }else{
-      const col=EXIT_COLORS[reason]||'#64748b';
+      const col=EXIT_COLORS[reason]||EXIT_COLORS[reason.replace(/^btp2/,'btp1')]||'#64748b';
       parts.push('<g><title>'+tip+'</title><circle cx="'+xc+'" cy="'+yy+'" r="4.2" fill="'+col+'" stroke="#fff" stroke-width="1.1"/></g>');
       if(xc<L+PW-26){
         const nv=Number(net||0);
@@ -1344,6 +1820,7 @@ function init(sym){
   panel.querySelectorAll('input[data-parent]').forEach(cb=>{
     const pKey=cb.dataset.parent,s=STATE[sym];
     if(pKey==='btp1')cb.checked=s.btp1;
+    else if(pKey==='btp2')cb.checked=s.btp2;
     else if(pKey==='grav')cb.checked=s.grav;
     else if(pKey==='fib')cb.checked=s.fib;
   });
@@ -1374,10 +1851,27 @@ def build_panels(data: dict, result: dict) -> str:
         )
         net -= entry_fees
         cls = "pos" if net >= 0 else "neg"
+        strat_stats = data[sym].get("strategyStats") or {}
+        chips = []
+        for strat in ("btp1", "btp2"):
+            rec = strat_stats.get(strat)
+            if not rec:
+                chips.append(
+                    f"<span class='strat-chip'>{strat.upper()} · 无成交</span>"
+                )
+                continue
+            opens, closes, wins_s, net_s = rec
+            scls = "pos" if net_s >= 0 else "neg"
+            chips.append(
+                f"<span class='strat-chip'>{strat.upper()} · 开 {opens} / 平 {closes} · "
+                f"<b class='{scls}'>{net_s:+,.2f}</b></span>"
+            )
+        strat_chips = "".join(chips)
         panels.append(
             f"""<section class='panel' data-sym='{sym}'>
   <div class='head'><h2>{sym}</h2>
     <span class='stat-line'>平仓 {len(close_fills)} 笔 · 胜 {wins} / 负 {losses} · <b class='{cls}'>{net:,.2f} USDT</b></span>
+    <span class='strat-chips'>{strat_chips}</span>
   </div>
   <div class='controls'>
     <span class='lbl'>周期</span>
@@ -1390,22 +1884,22 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='range' id='lab-{sym}'></span>
   </div>
   <div class='controls'>
-    <span class='lbl'>箱体边框 <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label></span>
+    <span class='lbl'>策略显隐 <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label></span>
     <button class='chip on' data-kind='0' data-parent='btp1'><i style='background:#0ea5e9'></i>严格突破</button>
     <button class='chip on' data-kind='1' data-parent='btp1'><i style='background:#f59e0b'></i>近突破</button>
     <button class='chip on' data-kind='4' data-parent='btp1'><i style='background:#0d9488'></i>末根破沿</button>
     <button class='chip' data-kind='3' data-parent='btp1'><i style='background:#94a3b8'></i>无信号</button>
     <span class='sep'></span>
-    <span class='lbl'>BTP2 入场场景 <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label></span>
+    <label class='parent-cb'><input type='checkbox' data-parent='btp2' checked><b>BTP2</b></label>
     <button class='chip on' data-kind='10' data-parent='btp2'><i style='background:#22c55e'></i>一·多延续</button>
-    <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·多衰竭</button>
+    <button class='chip on' data-kind='11' data-parent='btp2'><i style='background:#e11d48'></i>二·空衰竭</button>
     <button class='chip on' data-kind='12' data-parent='btp2'><i style='background:#64748b'></i>三·空延续</button>
-    <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·空衰竭</button>
+    <button class='chip on' data-kind='13' data-parent='btp2'><i style='background:#0891b2'></i>四·多衰竭</button>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='grav' checked><b>重力节点</b></label>
     <span class='sep'></span>
     <label class='parent-cb'><input type='checkbox' data-parent='fib' checked><b>斐波那契</b></label>
-    <span class='hint'>5m 底层箱体永远显示，不受策略开关影响</span>
+    <span class='hint'>勾选策略 = 该策略的箱体 + 开平仓标记 + 止损/止盈委托线；5m 底层箱体永远显示</span>
   </div>
   <div class='tip' id='tip-{sym}'>滚轮缩放 · 拖拽平移 · 悬停看 OHLC / 振幅 / RSI / KDJ</div>
   <svg id='svg-{sym}' class='chart' viewBox='0 0 1180 510' preserveAspectRatio='xMidYMid meet'></svg>
@@ -1451,7 +1945,13 @@ def render_html(result: dict, context: dict | None = None, config_path: str | No
             QuietLog(),
         )
         data[sym] = build_symbol_data(
-            sym, bars, result.get("fills", []), start_ms, end_ms, param_map.get(sym, {})
+            sym,
+            bars,
+            result.get("fills", []),
+            start_ms,
+            end_ms,
+            param_map.get(sym, {}),
+            result.get("orders"),
         )
 
     # ---- stats ----
@@ -1468,79 +1968,11 @@ def render_html(result: dict, context: dict | None = None, config_path: str | No
         ]
     )
 
-    # ---- reason 汇总 ----
-    reason_stats: dict[str, list] = {}
-    for sym_data in data.values():
-        for f in sym_data["fills"]:
-            if f[2] != 0:
-                continue
-            rec = reason_stats.setdefault(f[5], [0, 0.0])
-            rec[0] += 1
-            rec[1] += float(f[7] or 0.0)
-    reason_rows = "".join(
-        f"<tr><td>{reason_label(name)}</td><td>{count}</td>"
-        f"<td class='{'pos' if net >= 0 else 'neg'}'>{net:,.2f}</td>"
-        f"<td>{net / count:,.2f}</td></tr>"
-        for name, (count, net) in sorted(
-            reason_stats.items(), key=lambda kv: (-kv[1][0], kv[0])
-        )
-    ) or "<tr><td>（无）</td><td>0</td><td>0.00</td><td>0.00</td></tr>"
-    reason_table = (
-        "<table><thead><tr><th>原因</th><th>笔数</th><th>净盈亏 USDT</th>"
-        "<th>单笔均值</th></tr></thead><tbody>"
-        + reason_rows
-        + "</tbody></table>"
-    )
-
-    # ---- rule 触发汇总（BTP1 / BTP2 分拆）----
-    decision_counts = result.get("decision_counts") or {}
-    rule_stats: dict[str, list] = {}
-    for key, count in decision_counts.items():
-        parts = key.split("|")
-        if len(parts) != 3:
-            continue
-        _sym, side, code = parts
-        rec = rule_stats.setdefault(code, [0, side, 0])
-        rec[0] += 1
-        rec[2] += count
-    rule_rows = "".join(
-        f"<tr><td>{reason_label(code)}</td><td>{side}</td><td>{total}</td></tr>"
-        for code, (_dup, side, total) in sorted(
-            rule_stats.items(), key=lambda kv: -kv[1][2]
-        )
-    ) or "<tr><td>（无）</td><td>-</td><td>0</td></tr>"
-    rule_table = (
-        "<table><thead><tr><th>规则</th><th>方向</th><th>触发次数</th>"
-        "</tr></thead><tbody>"
-        + rule_rows
-        + "</tbody></table>"
-    )
-
-    # ---- 小时胜率分布 ----
-    hour_stats: dict[int, list] = {}
-    for sym_data in data.values():
-        for f in sym_data["fills"]:
-            if f[2] != 0:
-                continue
-            hh = datetime.datetime.fromtimestamp(f[0] / 1000, tz=datetime.timezone.utc).hour
-            rec = hour_stats.setdefault(hh, [0, 0.0, 0])
-            rec[0] += 1
-            net = float(f[7] or 0.0)
-            rec[1] += net
-            rec[2] += 1 if net > 0 else 0
-    hour_rows = "".join(
-        f"<tr><td>{h:02d}</td><td>{count}</td>"
-        f"<td class='{'pos' if avg >= 0 else 'neg'}'>{avg:,.2f}</td>"
-        f"<td>{wins}/{count}</td><td>{wins / count * 100:.1f}%</td></tr>"
-        for h, (count, total, wins) in sorted(hour_stats.items())
-        for avg in [total / count if count > 0 else 0.0]
-    ) or "<tr><td colspan='5'>（无）</td></tr>"
-    hour_table = (
-        "<table><thead><tr><th>小时（UTC）</th><th>笔数</th><th>净盈亏 USDT</th>"
-        "<th>胜/笔</th><th>胜率</th></tr></thead><tbody>"
-        + hour_rows
-        + "</tbody></table>"
-    )
+    # ---- 策略 / 原因 / 规则 / 小时汇总 ----
+    strategy_table = build_strategy_table(data)
+    reason_table = build_reason_table(data)
+    rule_table = build_rule_table(result.get("decision_counts") or {})
+    hour_table = build_hour_table(data)
 
     # ---- 组装 HTML ----
     panels_html_str = build_panels(data, result)
@@ -1558,6 +1990,7 @@ def render_html(result: dict, context: dict | None = None, config_path: str | No
         .replace("__STATS__", stats_html) \
         .replace("__EQUITY__", equity) \
         .replace("__PANELS__", panels_html_str) \
+        .replace("__STRATEGY_TABLE__", strategy_table) \
         .replace("__REASON_TABLE__", reason_table) \
         .replace("__SUMMARY_TABLE__", rule_table) \
         .replace("__HOUR_TABLE__", hour_table) \
@@ -1596,7 +2029,13 @@ def main() -> int:
             QuietLog(),
         )
         data[sym] = build_symbol_data(
-            sym, bars, result.get("fills", []), start_ms, end_ms, param_map.get(sym, {})
+            sym,
+            bars,
+            result.get("fills", []),
+            start_ms,
+            end_ms,
+            param_map.get(sym, {}),
+            result.get("orders"),
         )
 
     stats_html = "".join(
@@ -1612,91 +2051,10 @@ def main() -> int:
         ]
     )
 
-    reason_stats: dict[str, list] = {}
-    for sym_data in data.values():
-        for f in sym_data["fills"]:
-            if f[2] != 0:
-                continue
-            rec = reason_stats.setdefault(f[5], [0, 0.0])
-            rec[0] += 1
-            rec[1] += float(f[7] or 0.0)
-    reason_rows = "".join(
-        f"<tr><td>{reason_label(name)}</td><td>{count}</td>"
-        f"<td class='{'pos' if net >= 0 else 'neg'}'>{net:,.2f}</td>"
-        f"<td>{net / count:,.2f}</td></tr>"
-        for name, (count, net) in sorted(
-            reason_stats.items(), key=lambda kv: (-kv[1][0], kv[0])
-        )
-    ) or "<tr><td>（无）</td><td>0</td><td>0.00</td><td>0.00</td></tr>"
-    reason_table = (
-        "<table><thead><tr><th>原因</th><th>笔数</th><th>净盈亏 USDT</th>"
-        "<th>单笔均值</th></tr></thead><tbody>"
-        + reason_rows
-        + "</tbody></table>"
-    )
-
-    dc = result.get("decision_counts", {})
-    keys = [
-        k
-        for k in dc
-        if any(s in k for s in ("indicator_exit", "runner_", "gravity_boost", "pred_entry"))
-        and "no_history" not in k
-    ]
-    rows = "".join(
-        f"<tr><td>{decision_label(k)}</td><td>{dc[k]}</td></tr>" for k in sorted(keys)
-    ) or "<tr><td>（无）</td><td>0</td></tr>"
-    summary_table = (
-        "<table><thead><tr><th>原因</th><th>决策次数</th></tr></thead><tbody>"
-        + rows
-        + "</tbody></table>"
-    )
-
-    # 小时胜率统计（按平仓成交时刻的小时分桶）
-    from collections import defaultdict
-    hour_stats: dict[int, dict] = defaultdict(lambda: {"n": 0, "win": 0, "pnl": 0.0, "fees": 0.0})
-    for f in result.get("fills", []):
-        if not f.get("reduce_only"):
-            continue
-        ts = int(f.get("ts_ms") or 0)
-        if ts <= 0:
-            continue
-        hour = datetime.datetime.fromtimestamp(ts / 1000).hour
-        h = hour_stats[hour]
-        h["n"] += 1
-        pnl_gross = float(f.get("pnl") or 0.0)
-        fee = float(f.get("fee") or 0.0)
-        h["pnl"] += pnl_gross
-        h["fees"] += fee
-        if pnl_gross > 0:
-            h["win"] += 1
-    # 补全 24 小时空桶
-    hour_rows_html = ""
-    for h in range(24):
-        stats = hour_stats.get(h)
-        if stats is None:
-            hour_rows_html += (
-                f"<tr><td>{h:02d}:00</td><td>0</td><td class='muted'>—</td>"
-                f"<td class='muted'>—</td><td class='muted'>—</td></tr>"
-            )
-        else:
-            n = stats["n"]
-            win = stats["win"]
-            wr = win / n * 100 if n > 0 else 0
-            net = stats["pnl"] - stats["fees"]
-            cls = "pos" if net >= 0 else "neg"
-            wcls = "pos" if wr >= 50 else "neg"
-            hour_rows_html += (
-                f"<tr><td><b>{h:02d}:00</b></td><td>{n}</td>"
-                f"<td class='{wcls}'>{wr:.0f}%</td>"
-                f"<td>{win}/{n - win}</td>"
-                f"<td class='{cls}'>{net:+,.2f}</td></tr>"
-            )
-    hour_table = (
-        "<table><thead><tr><th>小时</th><th>平仓笔数</th><th>胜率</th>"
-        "<th>胜/负</th><th>净盈亏 USDT</th></tr></thead><tbody>"
-        + hour_rows_html
-        + "</tbody></table>"
-    )
+    strategy_table = build_strategy_table(data)
+    reason_table = build_reason_table(data)
+    summary_table = build_rule_table(result.get("decision_counts") or {})
+    hour_table = build_hour_table(data)
 
     panels = build_panels(data, result)
     subtitle = (
@@ -1709,6 +2067,7 @@ def main() -> int:
         .replace("__STATS__", stats_html)
         .replace("__EQUITY__", equity_svg(result))
         .replace("__PANELS__", panels)
+        .replace("__STRATEGY_TABLE__", strategy_table)
         .replace("__REASON_TABLE__", reason_table)
         .replace("__SUMMARY_TABLE__", summary_table)
         .replace("__HOUR_TABLE__", hour_table)

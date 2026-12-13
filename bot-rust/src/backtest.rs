@@ -213,6 +213,9 @@ fn run_with_decider(
     let mut band_state: HashMap<String, BandRuntimeState> = HashMap::new();
     let mut btp1_last_exit: HashMap<String, i64> = HashMap::new();
     let mut btp1_active: HashMap<String, Side> = HashMap::new();
+    /// BTP1 归属的持仓数量（基础币）：只统计 btp1 信号成交的那部分，
+    /// BTP2 的仓位由它自己入场时下发的 btp2_sl / btp2_tp 离场，两者互不接管。
+    let mut btp1_owned: HashMap<String, f64> = HashMap::new();
     let mut btp1_last_tp: HashMap<String, i64> = HashMap::new();
     let mut btp1_stats: HashMap<String, Btp1SignalStat> = HashMap::new();
     let mut btp1_entry_signals: HashMap<String, Vec<String>> = HashMap::new();
@@ -471,8 +474,30 @@ fn run_with_decider(
                     realized += pnl;
                     cash += pnl;
                     pos.size -= qty;
-                    if btp1_symbols.contains(sym.symbol.as_str()) {
+                    let is_btp1_reason = order.reason.replace('_', "").starts_with("btp1");
+                    if btp1_symbols.contains(sym.symbol.as_str())
+                        && is_btp1_reason
+                        && btp1_active.contains_key(&sym.symbol)
+                    {
                         *btp1_trade_pnl.entry(sym.symbol.clone()).or_insert(0.0) += pnl - fee;
+                        let owned = btp1_owned.entry(sym.symbol.clone()).or_insert(0.0);
+                        *owned = (*owned - qty).max(0.0);
+                        if *owned <= 1e-12 {
+                            // BTP1 自己这部分已平完：结算信号统计与冷却锚点。
+                            // 净仓若还有其它策略的仓位，剩余部分不再由 BTP1 管理。
+                            settle_btp1_trade(
+                                &sym.symbol,
+                                &order.reason,
+                                close_ms,
+                                &mut btp1_active,
+                                &mut btp1_owned,
+                                &mut btp1_entry_signals,
+                                &mut btp1_trade_pnl,
+                                &mut btp1_last_exit,
+                                &mut btp1_last_tp,
+                                &mut btp1_stats,
+                            );
+                        }
                     }
                     if pnl > 0.0 {
                         close_wins += 1;
@@ -494,17 +519,22 @@ fn run_with_decider(
                     }));
                     if pos.size <= 1e-12 {
                         positions.remove(&pos_key);
-                        if btp1_symbols.contains(sym.symbol.as_str()) {
-                            btp1_last_exit.insert(sym.symbol.clone(), close_ms);
-                            btp1_active.remove(&sym.symbol);
-                            if let Some(signals) = btp1_entry_signals.remove(&sym.symbol) {
-                                let net = btp1_trade_pnl.remove(&sym.symbol).unwrap_or(0.0);
-                                record_btp1_close(&mut btp1_stats, &signals, net);
-                            }
-                            let reason_key = order.reason.replace('_', "");
-                            if reason_key.starts_with("btp1tp") {
-                                btp1_last_tp.insert(sym.symbol.clone(), close_ms);
-                            }
+                        if btp1_symbols.contains(sym.symbol.as_str())
+                            && btp1_active.contains_key(&sym.symbol)
+                        {
+                            // 净仓归零 → BTP1 归属必然也归零（兜底：止损单未成交等）。
+                            settle_btp1_trade(
+                                &sym.symbol,
+                                &order.reason,
+                                close_ms,
+                                &mut btp1_active,
+                                &mut btp1_owned,
+                                &mut btp1_entry_signals,
+                                &mut btp1_trade_pnl,
+                                &mut btp1_last_exit,
+                                &mut btp1_last_tp,
+                                &mut btp1_stats,
+                            );
                         }
                         // 该方向归零后，亏损减仓进度随之重置。
                         if let Some(st) = band_state.get_mut(&sym.symbol) {
@@ -568,8 +598,11 @@ fn run_with_decider(
                     pos.entry = (pos.entry * pos.size + price * order.size) / new_size.max(1e-12);
                     pos.size = new_size;
                     pos.opened_ms = pos.opened_ms.min(opened_ms);
-                    if btp1_symbols.contains(sym.symbol.as_str()) {
+                    if btp1_symbols.contains(sym.symbol.as_str())
+                        && order.reason.replace('_', "").starts_with("btp1")
+                    {
                         btp1_active.insert(sym.symbol.clone(), order.side);
+                        *btp1_owned.entry(sym.symbol.clone()).or_insert(0.0) += order.size;
                         if already {
                             // 同向叠加：保留首笔信号并合并新信号，盈亏累计到同一笔交易。
                             let list = btp1_entry_signals
@@ -690,13 +723,22 @@ fn run_with_decider(
                 }));
                 close_fills += 1;
                 close_losses += 1;
-                if btp1_symbols.contains(symbol.as_str()) {
-                    btp1_last_exit.insert(symbol.clone(), liquidation_ms);
-                    btp1_active.remove(symbol);
-                    if let Some(signals) = btp1_entry_signals.remove(symbol) {
-                        let prev = btp1_trade_pnl.remove(symbol).unwrap_or(0.0);
-                        record_btp1_close(&mut btp1_stats, &signals, prev + pnl);
-                    }
+                if btp1_symbols.contains(symbol.as_str())
+                    && btp1_active.contains_key(symbol.as_str())
+                {
+                    *btp1_trade_pnl.entry(symbol.clone()).or_insert(0.0) += pnl;
+                    settle_btp1_trade(
+                        symbol,
+                        "hard_stop_loss",
+                        liquidation_ms,
+                        &mut btp1_active,
+                        &mut btp1_owned,
+                        &mut btp1_entry_signals,
+                        &mut btp1_trade_pnl,
+                        &mut btp1_last_exit,
+                        &mut btp1_last_tp,
+                        &mut btp1_stats,
+                    );
                 }
                 liq_keys.push((symbol.clone(), pos.side));
             }
@@ -898,12 +940,14 @@ fn run_with_decider(
                 if pos_size <= 0.0 {
                     continue;
                 }
+                let is_btp1_order = |o: &Pending| o.reason.replace('_', "").starts_with("btp1");
                 let sl_idx = pending.iter().position(|o| {
                     o.symbol == sym.symbol
                         && o.side == side
                         && o.reduce_only
                         && o.order_type == "algo_sl"
                         && o.placed_ms == ts
+                        && is_btp1_order(o)
                 });
                 let mut tp_idx = pending.iter().position(|o| {
                     o.symbol == sym.symbol
@@ -911,6 +955,7 @@ fn run_with_decider(
                         && o.reduce_only
                         && o.order_type == "limit"
                         && o.placed_ms == ts
+                        && is_btp1_order(o)
                 });
                 // 只认 BTP1 的止盈单，避免误吃其它策略同向的 reduce-only limit。
                 if let Some(i) = tp_idx {
@@ -938,13 +983,14 @@ fn run_with_decider(
                     continue;
                 };
                 let order = pending[idx].clone();
-                // 同根先止损：成交后把这一轮新挂的同向止盈/止损一并撤掉。
+                // 同根先止损：成交后把这一轮新挂的同向 BTP1 止盈/止损一并撤掉。
                 pending.retain(|o| {
                     !(o.symbol == sym.symbol
                         && o.side == side
                         && o.reduce_only
                         && o.placed_ms == ts
-                        && (o.order_type == "algo_sl" || o.order_type == "limit"))
+                        && (o.order_type == "algo_sl" || o.order_type == "limit")
+                        && o.reason.replace('_', "").starts_with("btp1"))
                 });
                 let qty = order.size.min(pos_size);
                 if qty <= 0.0 {
@@ -993,19 +1039,30 @@ fn run_with_decider(
                     "leverage": order.leverage,
                 }));
                 let remaining = pos_size - qty;
+                let is_btp1_fill = order.reason.replace('_', "").starts_with("btp1");
+                if is_btp1_fill && btp1_active.contains_key(&sym.symbol) {
+                    *btp1_trade_pnl.entry(sym.symbol.clone()).or_insert(0.0) += pnl - fee;
+                    let owned = btp1_owned.entry(sym.symbol.clone()).or_insert(0.0);
+                    *owned = (*owned - qty).max(0.0);
+                    if *owned <= 1e-12 {
+                        // 记录为「平仓所在 K 线的开盘时间」，保证下一箱体对齐到
+                        // 该 K 线所属 5 分钟块之后的整点，而不是再跳过一块。
+                        settle_btp1_trade(
+                            &sym.symbol,
+                            &order.reason,
+                            bar.ts_ms,
+                            &mut btp1_active,
+                            &mut btp1_owned,
+                            &mut btp1_entry_signals,
+                            &mut btp1_trade_pnl,
+                            &mut btp1_last_exit,
+                            &mut btp1_last_tp,
+                            &mut btp1_stats,
+                        );
+                    }
+                }
                 if remaining <= 1e-12 {
                     positions.remove(&pos_key);
-                    // 记录为「平仓所在 K 线的开盘时间」，保证下一箱体对齐到
-                    // 该 K 线所属 5 分钟块之后的整点，而不是再跳过一块。
-                    btp1_last_exit.insert(sym.symbol.clone(), bar.ts_ms);
-                    btp1_active.remove(&sym.symbol);
-                    if let Some(signals) = btp1_entry_signals.remove(&sym.symbol) {
-                        let prev = btp1_trade_pnl.remove(&sym.symbol).unwrap_or(0.0);
-                        record_btp1_close(&mut btp1_stats, &signals, prev + pnl - fee);
-                    }
-                    if order.reason.replace('_', "").starts_with("btp1tp") {
-                        btp1_last_tp.insert(sym.symbol.clone(), bar.ts_ms + BAR_MS);
-                    }
                     if let Some(st) = band_state.get_mut(&sym.symbol) {
                         match side {
                             Side::Long => {
@@ -1138,6 +1195,37 @@ fn sample_at(rows: &[PriceSample], ts_ms: i64) -> Option<f64> {
     sample_at_or_before(rows, ts_ms)
         .filter(|sample| sample.ts_ms == ts_ms)
         .map(|sample| sample.price)
+}
+
+/// 结算一笔 BTP1 交易：清掉归属与挂单锚点，累计信号胜率。
+///
+/// 只在 BTP1 自己那部分仓位归零时调用（BTP2 的仓位由它自己的 btp2_sl /
+/// btp2_tp 离场，不能触发 BTP1 的冷却与统计）。
+#[allow(clippy::too_many_arguments)]
+fn settle_btp1_trade(
+    symbol: &str,
+    reason: &str,
+    ts_ms: i64,
+    btp1_active: &mut HashMap<String, Side>,
+    btp1_owned: &mut HashMap<String, f64>,
+    btp1_entry_signals: &mut HashMap<String, Vec<String>>,
+    btp1_trade_pnl: &mut HashMap<String, f64>,
+    btp1_last_exit: &mut HashMap<String, i64>,
+    btp1_last_tp: &mut HashMap<String, i64>,
+    btp1_stats: &mut HashMap<String, Btp1SignalStat>,
+) {
+    btp1_active.remove(symbol);
+    btp1_owned.remove(symbol);
+    btp1_last_exit.insert(symbol.to_string(), ts_ms);
+    if let Some(signals) = btp1_entry_signals.remove(symbol) {
+        let net = btp1_trade_pnl.remove(symbol).unwrap_or(0.0);
+        record_btp1_close(btp1_stats, &signals, net);
+    } else {
+        btp1_trade_pnl.remove(symbol);
+    }
+    if reason.replace('_', "").starts_with("btp1tp") {
+        btp1_last_tp.insert(symbol.to_string(), ts_ms);
+    }
 }
 
 fn record_btp1_close(
