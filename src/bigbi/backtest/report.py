@@ -229,6 +229,18 @@ def strategy_of_reason(code: str) -> str:
     return "btp2" if str(code).startswith("btp2") else "btp1"
 
 
+def exit_source_label(code: str, strat: str) -> str:
+    """离场来源：策略自己平的，还是总阀门规则平的（exit_<rule>_<strategy>）。"""
+    text = str(code or "")
+    if text.startswith("exit_"):
+        parts = text.split("_")
+        rule = parts[1] if len(parts) > 1 else "rule"
+        return f"阀门·{rule.upper()}"
+    if not text:
+        return "未知"
+    return f"策略·{strat}"
+
+
 def decision_label(key: str) -> str:
     """决策 key（symbol|side|code）-> 可读中文，保留币种与方向。"""
     parts = key.split("|")
@@ -1242,6 +1254,7 @@ def build_symbol_data(
                 signals,    # [11] 触发信号 id 列表
                 strat,      # [12] 策略归属 btp1 / btp2
                 list(win) if win else None,  # [13] 决策箱体区间 [起, 止]
+                "" if is_open else exit_source_label(reason, strat),  # [14] 离场来源
             ]
         )
 
@@ -1684,13 +1697,14 @@ function render(sym){
   }
   for(const f of d.fills){const ts=f[0],side=f[1],open=f[2],price=f[3],pnl=f[4],reason=f[5],kind=f[6],net=f[7];
     const size=f[8]||0,notional=f[9]||0,margin=f[10]||0,src=f[11]||'',strat=f[12]||'btp1';
+    const exitSrc=f[14]||'';
     if(ts<ws0||ts>=we0)continue;
     if(!stratOn(f))continue;
     const xc=tx(ts+30000),yy=y(price);
     const stratTag=' ['+strat.toUpperCase()+']';
     const srcTag=src?(' 信号='+src):'';
     const moneyTag=open?(' 名义='+notional.toFixed(0)+'U 保证金='+margin.toFixed(0)+'U 数量='+size.toFixed(2)):'';
-    const tip=fmtTime(ts)+' '+(open?'开仓':'平仓')+' '+side+stratTag+srcTag+' 价'+fmtP(price)+moneyTag+(open?'':' 毛盈亏'+pnl.toFixed(2)+' 净盈亏'+Number(net||0).toFixed(2))+' '+reason;
+    const tip=fmtTime(ts)+' '+(open?'开仓':'平仓')+' '+side+stratTag+srcTag+' 价'+fmtP(price)+moneyTag+(open?'':' 毛盈亏'+pnl.toFixed(2)+' 净盈亏'+Number(net||0).toFixed(2))+(open?'':' 离场来源='+exitSrc)+' '+reason;
     if(open){const up=side==='long';const col=KIND_COLORS[kind>=0?kind:3];const ay=y(price)+(up?12:-12);
       const pts=up?[(xc)+','+(ay-7),(xc-7)+','+(ay+7),(xc+7)+','+(ay+7)]:[(xc)+','+(ay+7),(xc-7)+','+(ay-7),(xc+7)+','+(ay-7)];
       parts.push('<g><title>'+tip+'</title><polygon points="'+pts.join(' ')+'" fill="'+col+'" stroke="#fff" stroke-width="1"/>');

@@ -9,6 +9,7 @@
 //!
 //! 纯决策模块，不产生 I/O。
 
+pub(crate) mod exit;
 use crate::types::{
     Btp2Params, Candle, DecisionTrace, Side, StateSnapshot, SymbolStrategy,
 };

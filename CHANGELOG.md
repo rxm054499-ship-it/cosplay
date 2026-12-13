@@ -8,6 +8,14 @@
 
 ## Unreleased
 
+### 框架重构 rev6.0（策略层 / 总阀门分层，行为不变）
+
+- 代码按 `docs/strategy/exit_governor_architecture.md` 分层：策略进 `bot-rust/src/strategy/{btp1,btp2}/`，
+  止盈止损统一出口进 `bot-rust/src/exit/`（S1 阶段为空实现，回测 orders/fills/equity 与改造前逐条一致）。
+- 新增策略归属账本（slice）：回测按 `reason` 前缀、实盘按 `clOrdId` 前缀记录「谁成交多少」，
+  全天 `Σslice == 净仓`（回测 `ledger_mismatch_ticks=0`）；账本只用于归属与报告，暂不改变任何决策。
+- 报告：平仓成交的 tooltip 增加「离场来源」（策略 / 阀门规则），数量沿用该笔成交数量。
+
 ### BTP2 — rev5.3（铁顶/铁底改按箱体沿 + 两策略离场各管各的）
 
 **铁顶 / 铁底（前置扫描口径修正）**

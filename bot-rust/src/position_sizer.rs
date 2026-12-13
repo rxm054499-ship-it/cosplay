@@ -267,31 +267,8 @@ impl FixedFracSizer {
 
         // reduce_only 意图的 side 表示「被减仓的持仓方向」（executor 再换算成 buy/sell）：
         // 平多必须填 Long、平空必须填 Short，与 BTP1 的止损/止盈同一口径。
-        let sl = signal.stop_loss.map(|sl_price| OrderIntent {
-            symbol: signal.symbol.clone(),
-            side: signal.side,
-            action: "place".into(),
-            order_type: "algo_sl".into(),
-            price: sl_price,
-            size,
-            reduce_only: true,
-            reason: format!("{}_sl", signal.source),
-            leverage,
-            signals: vec![],
-        });
-
-        let tp = signal.take_profit.map(|tp_price| OrderIntent {
-            symbol: signal.symbol.clone(),
-            side: signal.side,
-            action: "place".into(),
-            order_type: "algo_tp".into(),
-            price: tp_price,
-            size,
-            reduce_only: true,
-            reason: format!("{}_tp", signal.source),
-            leverage,
-            signals: vec![],
-        });
+        // 止损/止盈由策略自己给（strategy/*/exit.rs），sizer 只负责数量与杠杆。
+        let (sl, tp) = crate::strategy::initial_exit_orders(signal, size, leverage);
 
         Some(SizedIntent { entry, sl, tp, hedge: None })
     }

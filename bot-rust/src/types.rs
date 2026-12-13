@@ -56,8 +56,44 @@ pub struct Position {
     pub leverage: f64,
 }
 
-/// 策略信号（解耦层）。
+/// 策略归属持仓（slice 账本）。
 ///
+/// 与净仓解耦：净仓只用于风控/强平/对账，策略自己的入离场只看本 slice。
+/// 唯一写入点：实盘 Python（按 clOrdId 前缀归属成交）、回测撮合器（按 order.reason 前缀）。
+/// 数量不变量：`Σ(realized_qty + qty) ≤ 该策略累计成交数量`。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StrategyPosition {
+    /// 策略标识：btp1 / btp2 / band。
+    pub strategy: String,
+    pub symbol: String,
+    pub side: Side,
+    /// 当前归属持仓数量（基础币）；平仓时递减，归零即从账本移除。
+    pub qty: f64,
+    /// 归属均价：只由本策略成交写入，绝不用净仓均价。
+    pub entry: f64,
+    /// 第一笔归属成交时刻（毫秒）。
+    pub opened_ms: i64,
+    /// 已生效止损（策略算 → 总阀门只能收紧）。
+    #[serde(default)]
+    pub stop: Option<f64>,
+    /// 已生效止盈。
+    #[serde(default)]
+    pub target: Option<f64>,
+    /// 本 slice 已平数量（已实现，不再参与离场数量计算）。
+    #[serde(default)]
+    pub realized_qty: f64,
+    /// 0=初始 1=保本 2=锁盈 3=跟踪。
+    #[serde(default)]
+    pub stage: u8,
+    /// 历史最大浮盈（R 倍数）。
+    #[serde(default)]
+    pub peak_r: f64,
+    /// 进入“盈利 + 久持”判定的起点（毫秒）；0 = 尚未满足。
+    #[serde(default)]
+    pub guard_hold_ms: i64,
+}
+
+/// 策略信号（解耦层）。
 /// 策略（BTP1 / BTP2 / 重力节点 / 阻力带）只输出 Signal，不含仓位/杠杆。
 /// OrderIntent 由 SignalAggregator（合并冲突）+ PositionSizer（算仓位）生成。
 ///
@@ -201,6 +237,11 @@ pub struct StateSnapshot {
     /// 实盘为 true：缺/旧/不连续秒级数据时禁止新开仓与加仓。
     pub require_realtime_entry_fast: bool,
     pub positions: Vec<Position>,
+    /// 策略归属持仓（slice 账本）：谁成交多少、谁就该离多少。
+    /// 由 Python（实盘，按 clOrdId 前缀）与回测（按 order.reason 前缀）写入，Rust 只读。
+    /// 空缺省为空 = 归属未知，调用方只能按净仓保守处理。
+    #[serde(default)]
+    pub strategy_positions: Vec<StrategyPosition>,
     pub open_orders: Vec<OpenOrder>,
     /// 每 symbol 的 1m K 线窗口（升序，最后一根必须是已收盘 K 线）。
     pub candles: HashMap<String, Vec<Candle>>,

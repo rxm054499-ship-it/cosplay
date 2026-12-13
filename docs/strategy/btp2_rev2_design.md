@@ -3,7 +3,7 @@
 > 版本：rev5.2  
 > 更新时间：2026-12-12  
 > 状态：**设计定案，待实现**  
-> 代码位置：`bot-rust/src/btp2.rs`（决策主实现）、`src/bigbi/backtest/report.py`（报告复刻）  
+> 代码位置：`bot-rust/src/strategy/btp2/mod.rs`（决策主实现，离场在 `exit.rs`）、`src/bigbi/backtest/report.py`（报告复刻）  
 > 命名约定：`k1` / `k2` = runbox 内第 1、2 根 1m K 线（1 基），对应 `runbox.bars[0]` / `[1]`；`k_now` = runbox 内最新一根**已收盘** 1m K 线。
 
 ---

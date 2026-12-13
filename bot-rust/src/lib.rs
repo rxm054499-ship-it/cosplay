@@ -4,9 +4,8 @@
 //! ACZ 已移除；当前无启用策略，新策略接入前不会产生任何委托。
 
 pub mod backtest;
-pub mod btp1;
-pub mod btp2;
 pub mod entry;
+pub mod exit;
 pub mod features;
 pub mod ladder;
 pub mod management;
@@ -17,6 +16,7 @@ pub mod orchestrator;
 pub mod range_watch;
 pub mod regime;
 pub mod risk;
+pub mod strategy;
 pub mod structure;
 pub mod types;
 

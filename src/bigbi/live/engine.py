@@ -18,6 +18,7 @@ from bigbi.data.instruments import Instrument, contracts_to_base, load_instrumen
 from bigbi.data.price_samples import SecondPriceStore
 from bigbi.live.band_state import BandStateStore
 from bigbi.live.btp1_state import Btp1StateStore
+from bigbi.live.strategy_positions import StrategyPositionStore
 from bigbi.live.executor import Executor, build_plan
 from bigbi.live.journal import Journal
 from bigbi.live.reconciler import ReconResult, reconcile
@@ -83,6 +84,9 @@ class Engine:
         self._journal = Journal(self.log.base)
         self._band_state = BandStateStore(self.log.base)
         self._btp1_state = Btp1StateStore(self.log.base)
+        self._strategy_positions = StrategyPositionStore(self.log.base)
+        self._ledger_warnings: list[str] = []
+
         self._btp1_symbols = [
             symbol
             for symbol in self.symbols
@@ -401,6 +405,13 @@ class Engine:
             return
         cutoff = now_ms - 3_600_000
         symbols = set(self.symbols)
+        # 策略归属账本：按 clOrdId 前缀记账（只用于离场归属，不参与决策）。
+        self._strategy_positions.ingest_fills(
+            rows,
+            lambda symbol: float(
+                getattr(self._instruments.get(symbol), "ct_val", 0.0) or 0.0
+            ),
+        )
         fills: list[dict] = []
         for row in rows:
             symbol = str(row.get("instId", ""))
@@ -485,6 +496,17 @@ class Engine:
         now_ms = int(time.time() * 1000)
         self._band_state.sync(account.positions, self.symbols, now_ms)
         self._btp1_state.sync(account.positions, self._btp1_symbols, now_ms)
+        warnings = self._strategy_positions.reconcile(account.positions)
+        if warnings != self._ledger_warnings:
+            self._ledger_warnings = list(warnings)
+            if warnings:
+                self.log.warn(
+                    "ledger",
+                    "策略归属与净仓不一致，已清空该 symbol 归属（只减不加）: "
+                    + "; ".join(warnings),
+                )
+            else:
+                self.log.info("ledger", "策略归属与净仓已对齐")
         return {
             "timestamp_ms": now_ms,
             "balance_usdt": account.balance_usdt,
@@ -495,6 +517,7 @@ class Engine:
             "price_samples": samples,
             "require_realtime_entry_fast": True,
             "positions": account.positions,
+            "strategy_positions": self._strategy_positions.snapshot(),
             "open_orders": list(account.open_orders) + pending_local,
             "candles": self._bars,
             "instruments": instruments,

@@ -13,7 +13,7 @@ use crate::orchestrator;
 use crate::types::{
     BandRuntimeState, Btp1RuntimeState, Btp1SignalStat, Candle, DecisionTrace, FillRecord,
     InstrumentSpec, OpenOrder, OrderIntent, Position, PriceSample, Side, StateSnapshot,
-    StrategySet,
+    StrategyPosition, StrategySet,
 };
 
 /// 决策可见的 1m K 线窗口：覆盖胜率回看的 72 个整点周期（72h = 4320 根），
@@ -75,6 +75,10 @@ pub struct BacktestOutput {
     pub orders: Vec<serde_json::Value>,
     pub fills: Vec<serde_json::Value>,
     pub open_positions: Vec<Position>,
+    /// 策略归属账本（期末）：Σqty 应等于期末净仓。
+    pub strategy_positions: Vec<StrategyPosition>,
+    /// 全天净仓与 slice 合计不一致的 tick 数（0 = 账本覆盖全部持仓来源）。
+    pub ledger_mismatch_ticks: usize,
     pub open_orders: Vec<OpenOrder>,
 }
 
@@ -117,6 +121,123 @@ struct Pending {
 struct SymData {
     c1m: Vec<Candle>,
     by_ts: HashMap<i64, usize>,
+}
+
+/// 按 reason 前缀判定策略归属；未知来源返回 None（不记账）。
+fn strategy_of_reason(reason: &str) -> Option<&'static str> {
+    let key = reason.replace('_', "").to_ascii_lowercase();
+    if key.starts_with("btp1") {
+        Some("btp1")
+    } else if key.starts_with("btp2") {
+        Some("btp2")
+    } else if key.starts_with("band") || key.starts_with("resistance") {
+        Some("band")
+    } else {
+        None
+    }
+}
+
+/// 开仓成交登记到策略 slice：均价只由本策略成交写，与净仓无关。
+fn slice_entry(
+    slices: &mut Vec<StrategyPosition>,
+    strategy: &str,
+    symbol: &str,
+    side: Side,
+    price: f64,
+    qty: f64,
+    opened_ms: i64,
+) {
+    if qty <= 0.0 {
+        return;
+    }
+    if let Some(slice) = slices.iter_mut().find(|s| {
+        s.strategy == strategy && s.symbol == symbol && s.side == side
+    }) {
+        let total = slice.qty + qty;
+        slice.entry = (slice.entry * slice.qty + price * qty) / total.max(1e-12);
+        slice.qty = total;
+        slice.opened_ms = slice.opened_ms.min(opened_ms);
+        return;
+    }
+    slices.push(StrategyPosition {
+        strategy: strategy.to_string(),
+        symbol: symbol.to_string(),
+        side,
+        qty,
+        entry: price,
+        opened_ms,
+        stop: None,
+        target: None,
+        realized_qty: 0.0,
+        stage: 0,
+        peak_r: 0.0,
+        guard_hold_ms: 0,
+    });
+}
+
+/// 平仓成交从策略 slice 扣减，返回实际归属到该策略的数量（≤ 成交数量）。
+///
+/// 归属优先级：reason 前缀 → 该 (symbol, side) 上唯一的 slice。
+/// 扣到 0 即移除（该策略在这段行情里已无持仓）；realized_qty 记录在移除前的 slice 上。
+fn slice_exit(
+    slices: &mut Vec<StrategyPosition>,
+    strategy: Option<&str>,
+    symbol: &str,
+    side: Side,
+    qty: f64,
+) -> f64 {
+    if qty <= 0.0 {
+        return 0.0;
+    }
+    let idx = match strategy {
+        Some(name) => slices
+            .iter()
+            .position(|s| s.strategy == name && s.symbol == symbol && s.side == side),
+        None => {
+            let mut hits = slices
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.symbol == symbol && s.side == side && s.qty > 0.0);
+            match (hits.next(), hits.next()) {
+                (Some((i, _)), None) => Some(i),
+                _ => None,
+            }
+        }
+    };
+    let Some(i) = idx else {
+        return 0.0;
+    };
+    let owned = qty.min(slices[i].qty);
+    slices[i].qty -= owned;
+    slices[i].realized_qty += owned;
+    if slices[i].qty <= 1e-12 {
+        slices.remove(i);
+    }
+    owned
+}
+
+/// 净仓与 slice 合计的偏差（基础币）；用于诊断账本是否覆盖全部持仓来源。
+fn ledger_gap(slices: &[StrategyPosition], positions: &HashMap<PosKey, SimPos>) -> f64 {
+    let mut worst = 0.0f64;
+    let mut keys: BTreeSet<(String, Side)> = positions.keys().cloned().collect();
+    for slice in slices {
+        keys.insert((slice.symbol.clone(), slice.side));
+    }
+    for (symbol, side) in keys {
+        let net = positions
+            .get(&(symbol.clone(), side))
+            .map(|p| p.size)
+            .unwrap_or(0.0);
+        let owned: f64 = slices
+            .iter()
+            .filter(|s| s.symbol == symbol && s.side == side)
+            .map(|s| s.qty)
+            .sum();
+        let scale = net.abs().max(owned.abs()).max(1.0);
+        let gap = (net - owned).abs() / scale;
+        worst = worst.max(gap);
+    }
+    worst
 }
 
 impl SymData {
@@ -213,9 +334,12 @@ fn run_with_decider(
     let mut band_state: HashMap<String, BandRuntimeState> = HashMap::new();
     let mut btp1_last_exit: HashMap<String, i64> = HashMap::new();
     let mut btp1_active: HashMap<String, Side> = HashMap::new();
-    /// BTP1 归属的持仓数量（基础币）：只统计 btp1 信号成交的那部分，
-    /// BTP2 的仓位由它自己入场时下发的 btp2_sl / btp2_tp 离场，两者互不接管。
+    // BTP1 归属的持仓数量（基础币）：只统计 btp1 信号成交的那部分，
+    // BTP2 的仓位由它自己入场时下发的 btp2_sl / btp2_tp 离场，两者互不接管。
     let mut btp1_owned: HashMap<String, f64> = HashMap::new();
+    // 策略归属账本（S0）：按 reason 前缀维护，净仓不变，只用于归属与报告。
+    let mut slices: Vec<StrategyPosition> = Vec::new();
+    let mut ledger_mismatch_ticks = 0usize;
     let mut btp1_last_tp: HashMap<String, i64> = HashMap::new();
     let mut btp1_stats: HashMap<String, Btp1SignalStat> = HashMap::new();
     let mut btp1_entry_signals: HashMap<String, Vec<String>> = HashMap::new();
@@ -474,6 +598,8 @@ fn run_with_decider(
                     realized += pnl;
                     cash += pnl;
                     pos.size -= qty;
+                    let slice_strategy = strategy_of_reason(&order.reason);
+                    slice_exit(&mut slices, slice_strategy, &sym.symbol, order.side, qty);
                     let is_btp1_reason = order.reason.replace('_', "").starts_with("btp1");
                     if btp1_symbols.contains(sym.symbol.as_str())
                         && is_btp1_reason
@@ -549,6 +675,16 @@ fn run_with_decider(
                                 }
                             }
                         }
+                        // 净仓归零：该方向不可能还有策略持仓，残留 slice 记为归属偏差。
+                        let leftover: f64 = slices
+                            .iter()
+                            .filter(|s| s.symbol == sym.symbol && s.side == pos_key.1)
+                            .map(|s| s.qty)
+                            .sum();
+                        if leftover > 1e-9 {
+                            ledger_mismatch_ticks += 1;
+                        }
+                        slices.retain(|s| !(s.symbol == sym.symbol && s.side == pos_key.1));
                     }
                 } else {
                     // 记录开仓成交，供「同一路径冷却 N 分钟」判定；只保留最近一小时。
@@ -598,6 +734,17 @@ fn run_with_decider(
                     pos.entry = (pos.entry * pos.size + price * order.size) / new_size.max(1e-12);
                     pos.size = new_size;
                     pos.opened_ms = pos.opened_ms.min(opened_ms);
+                    if let Some(strategy) = strategy_of_reason(&order.reason) {
+                        slice_entry(
+                            &mut slices,
+                            strategy,
+                            &sym.symbol,
+                            order.side,
+                            price,
+                            order.size,
+                            opened_ms,
+                        );
+                    }
                     if btp1_symbols.contains(sym.symbol.as_str())
                         && order.reason.replace('_', "").starts_with("btp1")
                     {
@@ -758,6 +905,7 @@ fn run_with_decider(
                 }
             }
             positions.remove(key);
+            slices.retain(|s| !(s.symbol == key.0 && s.side == key.1));
         }
         pending.retain(|o| {
             !o.reduce_only || positions.contains_key(&(o.symbol.clone(), o.side))
@@ -855,6 +1003,11 @@ fn run_with_decider(
         }
         let available_usdt = (equity - used_margin).max(0.0);
 
+        // S0 账本校验：策略 slice 合计必须等于净仓（未知来源会留下 gap，仅诊断不拦截）。
+        if ledger_gap(&slices, &positions) > 1e-6 {
+            ledger_mismatch_ticks += 1;
+        }
+
         let snapshot = StateSnapshot {
             timestamp_ms: ts,
             balance_usdt: equity,
@@ -865,6 +1018,7 @@ fn run_with_decider(
             price_samples: samples_snap,
             require_realtime_entry_fast: realtime,
             positions: positions_snap,
+            strategy_positions: slices.clone(),
             open_orders,
             candles: candles_snap,
             instruments: input.instruments.clone(),
@@ -1020,6 +1174,13 @@ fn run_with_decider(
                 let pnl = (price - pos_entry) * qty * side.as_dir();
                 realized += pnl;
                 cash += pnl;
+                slice_exit(
+                    &mut slices,
+                    strategy_of_reason(&order.reason),
+                    &sym.symbol,
+                    side,
+                    qty,
+                );
                 if pnl > 0.0 {
                     close_wins += 1;
                 } else {
@@ -1063,6 +1224,7 @@ fn run_with_decider(
                 }
                 if remaining <= 1e-12 {
                     positions.remove(&pos_key);
+                    slices.retain(|s| !(s.symbol == sym.symbol && s.side == side));
                     if let Some(st) = band_state.get_mut(&sym.symbol) {
                         match side {
                             Side::Long => {
@@ -1177,6 +1339,8 @@ fn run_with_decider(
                 ts_ms: o.placed_ms,
             })
             .collect(),
+        strategy_positions: slices.clone(),
+        ledger_mismatch_ticks,
     })
 }
 

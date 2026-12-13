@@ -1,7 +1,7 @@
 # BTP2 策略设计文档
 
 > 最后更新：2026-12-10
-> 对应代码：`bot-rust/src/btp2.rs`
+> 对应代码：`bot-rust/src/strategy/btp2/mod.rs`（离场在 `exit.rs`）
 > 回测参考：`btp2_review_btc_20261210.html`
 
 ---

@@ -108,6 +108,9 @@ fn calc(
         calc_symbol(snapshot, sym, &mut out, &mut signals, trace);
     }
 
+    // 离场唯一出口：所有止盈止损都必须从这里出（S1 为占位，行为与改造前一致）。
+    out.extend(crate::exit::plan_exits(snapshot, trace));
+
     // ======== 新架构：Signal → Aggregator → 统一 Sizer 分发 ========
     // 单信号 → FixedFracSizer（fixed_margin_usdt + group leverage）
     // 多信号叠加 → KellySizer（联合胜率算 f*，cap 5%）
@@ -197,10 +200,10 @@ fn calc_symbol(
     // BTP1 与阻力带按币种互斥（配置层校验）：配置了 BTP1 就只走 BTP1。
     // BTP2 独立并行——和 BTP1 可同时启用，不互斥。
     if let Some(btp1) = &sym.btp1 {
-        crate::btp1::calc_symbol(snapshot, sym, btp1, out, signals, trace);
+        crate::strategy::btp1::calc_symbol(snapshot, sym, btp1, out, signals, trace);
     }
     if let Some(btp2) = &sym.btp2 {
-        crate::btp2::calc_symbol(snapshot, sym, btp2, out, signals, trace);
+        crate::strategy::btp2::calc_symbol(snapshot, sym, btp2, out, signals, trace);
         return;
     }
     // 只有 BTP2 没配置时才考虑阻力带
@@ -1926,6 +1929,7 @@ mod tests {
             price_samples: Default::default(),
             require_realtime_entry_fast: false,
             positions: vec![],
+            strategy_positions: vec![],
             open_orders: vec![],
             candles: std::collections::HashMap::from([("BTC-USDT-SWAP".to_string(), candles)]),
             instruments,
