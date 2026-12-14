@@ -21,14 +21,50 @@
         "BTC-USDT-SWAP",
         "ETH-USDT-SWAP"
       ],
-      "leverage": 100
+      "leverage": 100,
+      "btp1": {
+        "enabled": true,
+        "rr": 2.0,
+        "fixed_margin_usdt": 100.0,
+        "margin_frac": 0.0,
+        "leverage": 100.0,
+        "leverage_min": 1.0,
+        "leverage_max": 125.0
+      },
+      "btp2": {
+        "enabled": true,
+        "min_atr_ratio": 1.0,
+        "atr_n": 30,
+        "tolerance_bps": 5.0,
+        "entry_offset_bps": 1.0,
+        "tp_r_multiple": 2.0,
+        "warmup_boxes": 4
+      }
     },
     "alt": {
       "description": "山寨币",
       "symbols": [
         "SOL-USDT-SWAP"
       ],
-      "leverage": 100
+      "leverage": 50,
+      "btp1": {
+        "enabled": true,
+        "rr": 2.0,
+        "fixed_margin_usdt": 100.0,
+        "margin_frac": 0.0,
+        "leverage": 50.0,
+        "leverage_min": 1.0,
+        "leverage_max": 125.0
+      },
+      "btp2": {
+        "enabled": true,
+        "min_atr_ratio": 1.0,
+        "atr_n": 30,
+        "tolerance_bps": 5.0,
+        "entry_offset_bps": 1.0,
+        "tp_r_multiple": 2.0,
+        "warmup_boxes": 4
+      }
     }
   },
   "backtest": {

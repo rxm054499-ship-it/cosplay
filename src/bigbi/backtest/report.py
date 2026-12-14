@@ -99,8 +99,8 @@ REASON_DOC: dict[str, tuple[str, str]] = {
     "btp2_sc4_short_exh": ("L1 四·多衰竭（旧名 short_exh）→ 定为空头", "L1 scenario 4 bull exhaustion (legacy name) -> short"),
     "btp2_sc5_collapse": ("L1 五·坍缩箱体 → 不定向，不做", "L1 scenario 5 collapse box -> no direction, no trade"),
     # ===== BTP2 L2 runbox 路径（只定路径）=====
-    "btp2_form_breakout_up": ("L2 越界·上破：开盘即脱箱向上 → 贴价多", "L2 breakout up: box escaped upward at open -> market long"),
-    "btp2_form_breakout_down": ("L2 越界·下破：开盘即脱箱向下 → 贴价空", "L2 breakout down: box escaped downward at open -> market short"),
+    "btp2_form_breakout_up": ("L2 越界·上破：开盘即脱箱向上 → 贴价限价多（穿价单）", "L2 breakout up: box escaped upward at open -> crossing-limit long"),
+    "btp2_form_breakout_down": ("L2 越界·下破：开盘即脱箱向下 → 贴价限价空（穿价单）", "L2 breakout down: box escaped downward at open -> crossing-limit short"),
     "btp2_form_mid_return_yin_yang": ("L2 中位回归·先阴后阳：先下探后回升到 50% → 挂多", "L2 mid return yin-yang: dip then recover to 50% -> limit long"),
     "btp2_form_mid_return_yang_yin": ("L2 中位回归·先阳后阴：先上冲后回落到 50% → 挂空", "L2 mid return yang-yin: spike then fall back to 50% -> limit short"),
     "btp2_form_slope_up": ("L2 斜向上：单边推升 → 挂多", "L2 slope up: one-way push higher -> limit long"),
@@ -114,6 +114,11 @@ REASON_DOC: dict[str, tuple[str, str]] = {
     "btp2_bad_vbox": ("虚拟箱体无效：尺寸 ≤ 0，无法定价", "Invalid virtual box: non-positive size, cannot price"),
     "btp2_tp": ("BTP2 止盈：到 2R 目标价成交", "BTP2 take profit: 2R target filled"),
     "btp2_sl": ("BTP2 止损：虚拟箱体止损被击穿", "BTP2 stop: virtual-box stop breached"),
+    # ===== BTP2 同向持仓闸门 =====
+    "btp2_foreign_position": ("同向持仓闸门：BTP2 自身已有同向 slice，不再加仓", "Same-strategy gate: BTP2 already holds a slice in this direction, no re-entry"),
+    "btp2_pending_entry": ("同向持仓闸门：同价位入场挂单已在途，不重发", "Same-strategy gate: identical entry order already pending, no re-emission"),
+    "btp2_entry_cancel": ("同向持仓闸门：撤销过期/换价位的 BTP2 入场挂单", "Same-strategy gate: cancel stale/repriced BTP2 entry orders"),
+    "btp2_orphan_exit_cancel": ("同向持仓闸门：开新仓前撤销自家无仓可平的孤儿止盈/止损挂单", "Same-strategy gate: cancel own orphan TP/SL orders (no position to reduce) before new entry"),
     "btp2+btp1_sl": ("多源叠加止损：btp2 + btp1 联合信号的止损", "Multi-source stop: btp2 + btp1 combined signal"),
     "btp2+btp1_tp": ("多源叠加止盈：btp2 + btp1 联合信号的止盈", "Multi-source TP: btp2 + btp1 combined signal"),
     # ===== BTP2 扫描 / 预热 =====
@@ -169,6 +174,10 @@ REASON_GROUPS: dict[str, list[str]] = {
     "BTP2 · L3 决策 / 定价 / 离场": [
         "btp2_dec_long", "btp2_dec_short", "btp2_bad_risk", "btp2_bad_tp",
         "btp2_bad_vbox", "btp2_tp", "btp2_sl", "btp2+btp1_sl", "btp2+btp1_tp",
+    ],
+    "BTP2 · 同向持仓闸门": [
+        "btp2_foreign_position", "btp2_pending_entry",
+        "btp2_entry_cancel", "btp2_orphan_exit_cancel",
     ],
     "BTP2 · 扫描 / 预热": [
         "btp2_wait", "btp2_warmup", "btp2_no_boxes", "btp2_box_atr_fail",

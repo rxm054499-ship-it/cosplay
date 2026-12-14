@@ -15,7 +15,7 @@ from pathlib import Path
 
 from bigbi.log import Logger
 
-LOOKBACK_DAYS = 3
+LOOKBACK_DAYS = 0.5
 CACHE_TTL_S = 24 * 3600
 MIN_SAMPLES = 20
 _CACHE_NAME = "signal_stats.json"
@@ -100,7 +100,7 @@ def _read_cache(path: Path, symbols: list[str], days: int) -> Stats | None:
         return None
     if sorted(payload.get("symbols") or []) != sorted(symbols):
         return None
-    if int(payload.get("days") or 0) != days:
+    if float(payload.get("days") or 0) != days:
         return None
     if time.time() * 1000 - int(payload.get("generated_ms") or 0) > CACHE_TTL_S * 1000:
         return None

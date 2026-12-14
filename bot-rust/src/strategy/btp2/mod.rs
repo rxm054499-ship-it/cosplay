@@ -60,7 +60,7 @@ pub fn calc_symbol(
     snapshot: &StateSnapshot,
     sym: &SymbolStrategy,
     p: &Btp2Params,
-    _out: &mut Vec<crate::types::OrderIntent>,
+    out: &mut Vec<crate::types::OrderIntent>,
     signals: &mut Vec<crate::types::Signal>,
     trace: &mut Vec<DecisionTrace>,
 ) {
@@ -218,6 +218,19 @@ pub fn calc_symbol(
         trace.push(reason(symbol, REASON_BAD_TP));
         return;
     };
+
+    // ---- 同向持仓闸门 + 挂单维护（对齐 BTP1 P6）----
+    match entry_gate(snapshot, symbol, side, entry, out) {
+        GateDecision::Blocked => {
+            trace.push(reason(symbol, "btp2_foreign_position"));
+            return;
+        }
+        GateDecision::Pending => {
+            trace.push(reason(symbol, "btp2_pending_entry"));
+            return;
+        }
+        GateDecision::Allow => {}
+    }
 
     signals.push(crate::types::Signal {
         symbol: symbol.to_string(),
@@ -609,5 +622,164 @@ mod tests {
         assert_eq!(take_profit(Side::Long, 100.0, 90.0, 2.0), Some(120.0));
         assert_eq!(take_profit(Side::Short, 100.0, 110.0, 2.0), Some(80.0));
         assert_eq!(take_profit(Side::Long, 100.0, 100.0, 2.0), None);
+    }
+
+    // ---------------- 同向持仓闸门（entry_gate） ----------------
+
+    use crate::types::{
+        OpenOrder, OrderIntent, Position, StrategyPosition, StrategySet, SymbolStrategy,
+    };
+
+    const SYM: &str = "BTC-USDT-SWAP";
+
+    fn gate_snapshot(
+        positions: Vec<Position>,
+        slices: Vec<StrategyPosition>,
+        orders: Vec<OpenOrder>,
+    ) -> StateSnapshot {
+        StateSnapshot {
+            timestamp_ms: 0,
+            balance_usdt: 10_000.0,
+            available_usdt: Some(10_000.0),
+            equity_peak_usdt: 10_000.0,
+            budget_base_usdt: 10_000.0,
+            tickers: vec![],
+            price_samples: Default::default(),
+            require_realtime_entry_fast: false,
+            positions,
+            strategy_positions: slices,
+            open_orders: orders,
+            candles: Default::default(),
+            instruments: Default::default(),
+            params: StrategySet {
+                symbols: vec![SymbolStrategy {
+                    symbol: SYM.into(),
+                    group: "g".into(),
+                    leverage: 100.0,
+                    resistance_band: None,
+                    btp1: None,
+                    btp2: None,
+                    exit: None,
+                }],
+            },
+            recent_fills: vec![],
+            engine_start_ms: 0,
+            pos_mode: None,
+            band_state: Default::default(),
+            btp1_state: Default::default(),
+            source_stats: Default::default(),
+        }
+    }
+
+    fn net_pos(side: Side, size: f64) -> Position {
+        Position {
+            symbol: SYM.into(),
+            side,
+            size,
+            entry_price: 100.0,
+            opened_ms: 0,
+            leverage: 100.0,
+        }
+    }
+
+    fn slice(strategy: &str, side: Side, qty: f64) -> StrategyPosition {
+        StrategyPosition {
+            strategy: strategy.into(),
+            symbol: SYM.into(),
+            side,
+            qty,
+            entry: 100.0,
+            opened_ms: 0,
+            stop: None,
+            target: None,
+            realized_qty: 0.0,
+            stage: 0,
+            peak_r: 0.0,
+            guard_hold_ms: 0,
+        }
+    }
+
+    fn order(side: Side, price: f64, reduce_only: bool, reason: &str) -> OpenOrder {
+        OpenOrder {
+            symbol: SYM.into(),
+            side,
+            price,
+            size: 1.0,
+            reduce_only,
+            reason: reason.into(),
+            ts_ms: 0,
+        }
+    }
+
+    fn gate(s: &StateSnapshot, entry: f64) -> (GateDecision, Vec<OrderIntent>) {
+        let mut out = Vec::new();
+        let d = entry_gate(s, SYM, Side::Long, entry, &mut out);
+        (d, out)
+    }
+
+    #[test]
+    fn gate_blocks_on_own_slice() {
+        // BTP2 自身已有同向 slice：拦截 + 只撤自家入场挂单，保护单不动
+        let s = gate_snapshot(
+            vec![],
+            vec![slice("btp2", Side::Long, 6.9)],
+            vec![
+                order(Side::Long, 100.0, false, "btp2_dec_long"),
+                order(Side::Long, 99.0, true, "btp2_sl"),
+            ],
+        );
+        let (d, out) = gate(&s, 100.0);
+        assert!(matches!(d, GateDecision::Blocked));
+        assert_eq!(out.len(), 1);
+        assert!(!out[0].reduce_only);
+        assert_eq!(out[0].reason, "btp2_entry_cancel");
+    }
+
+    #[test]
+    fn gate_allows_when_other_strategy_holds() {
+        // BTP1 的 slice / 净仓占着同向：BTP2 不受阻塞（同向同策略各自计数），
+        // 且自家旧 RO 单不算孤儿（同向净仓存在，可能是它仅存的保护单）→ 不撤
+        let s = gate_snapshot(
+            vec![net_pos(Side::Long, 2.0)],
+            vec![slice("btp1", Side::Long, 1.0)],
+            vec![order(Side::Long, 99.0, true, "btp2_sl")],
+        );
+        let (d, out) = gate(&s, 100.0);
+        assert!(matches!(d, GateDecision::Allow));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn gate_pending_same_price_blocks_reemit() {
+        let s = gate_snapshot(
+            vec![],
+            vec![],
+            vec![order(Side::Long, 100.0, false, "btp2_dec_long")],
+        );
+        let (d, out) = gate(&s, 100.0);
+        assert!(matches!(d, GateDecision::Pending));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn gate_cancels_stale_entry_and_orphan_exits() {
+        // 无持仓：过期入场挂单 + 该方向孤儿 RO 单全撤；对侧 RO 单不动
+        let s = gate_snapshot(
+            vec![],
+            vec![],
+            vec![
+                order(Side::Long, 101.0, false, "btp2_dec_long"),
+                order(Side::Long, 99.0, true, "btp2_sl"),
+                order(Side::Long, 103.0, true, "btp2_tp"),
+                order(Side::Short, 105.0, true, "btp2_sl"),
+            ],
+        );
+        let (d, out) = gate(&s, 100.0);
+        assert!(matches!(d, GateDecision::Allow));
+        assert_eq!(out.len(), 3, "对侧 RO 不撤: {out:?}");
+        assert!(out.iter().all(|o| o.side == Side::Long));
+        assert_eq!(out.iter().filter(|o| o.reduce_only).count(), 2);
+        assert!(out.iter().any(|o| o.reason == "btp2_entry_cancel"));
+        assert!(out.iter().any(|o| o.reason == "btp2_orphan_exit_cancel"));
     }
 }

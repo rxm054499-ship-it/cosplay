@@ -1,6 +1,96 @@
 //! 入场：只产出 Signal / 入场意图，不参与持仓管理（离场在 exit.rs）。
 
 use super::*;
+use crate::types::OrderIntent;
+
+/// 同向持仓闸门结论。
+pub(super) enum GateDecision {
+    /// BTP2 自身已有同向 slice：不再加仓，自家残留入场挂单已撤销。
+    Blocked,
+    /// 自家无持仓，且已有同价位入场挂单在途：不重发（挂单价冻结）。
+    Pending,
+    /// 允许开仓：过期入场挂单与孤儿平仓挂单已撤（见 `entry_gate` 注释）。
+    Allow,
+}
+
+/// 同向**同策略**持仓闸门 + 挂单维护（对齐 BTP1 P6 的策略内口径）。
+///
+/// - 只拦 BTP2 自己的 slice（`strategy == "btp2"`）：BTP1 与 BTP2 同向持仓互不阻塞，
+///   各自独立计数（与信号聚合层「同币同向多 Signal 全部保留」一致）。
+/// - 闸门生效时只清自家（`btp2_` 前缀）入场挂单，绝不动保护单。
+/// - 孤儿 reduce_only 单的判定必须是「既无自家 slice、也无同向净仓」：
+///   账本漂移（slice 未记账但净仓存在）时，自家旧 SL/TP 可能是净仓仅存的保护单，
+///   保留不撤（reduce_only 语义下多挂无害，成交数量自动夹到净仓）。
+pub(super) fn entry_gate(
+    snapshot: &StateSnapshot,
+    symbol: &str,
+    side: Side,
+    entry_price: f64,
+    out: &mut Vec<OrderIntent>,
+) -> GateDecision {
+    let held_self = snapshot.strategy_positions.iter().any(|p| {
+        p.strategy == "btp2" && p.symbol == symbol && p.side == side && p.qty > 0.0
+    });
+    let held_net = snapshot
+        .positions
+        .iter()
+        .any(|p| p.symbol == symbol && p.side == side && p.size > 0.0);
+
+    let mut pending_same = false;
+    for o in snapshot
+        .open_orders
+        .iter()
+        .filter(|o| o.symbol == symbol && o.reason.starts_with("btp2_"))
+    {
+        if held_self {
+            if !o.reduce_only {
+                push_cancel(out, o, "btp2_entry_cancel", false);
+            }
+            continue;
+        }
+        if o.reduce_only {
+            if o.side == side && !held_net {
+                push_cancel(out, o, "btp2_orphan_exit_cancel", true);
+            }
+            continue;
+        }
+        let same_price = (o.price - entry_price).abs() <= entry_price * 1e-4;
+        if o.side == side && same_price {
+            pending_same = true;
+            continue;
+        }
+        push_cancel(out, o, "btp2_entry_cancel", false);
+    }
+
+    if held_self {
+        GateDecision::Blocked
+    } else if pending_same {
+        GateDecision::Pending
+    } else {
+        GateDecision::Allow
+    }
+}
+
+/// 产出一条撤单意图（order_type 恒为 limit：执行层按 symbol/side/price/size 匹配目标单）。
+fn push_cancel(
+    out: &mut Vec<OrderIntent>,
+    o: &crate::types::OpenOrder,
+    reason: &str,
+    reduce_only: bool,
+) {
+    out.push(OrderIntent {
+        symbol: o.symbol.clone(),
+        side: o.side,
+        action: "cancel".into(),
+        order_type: "limit".into(),
+        price: o.price,
+        size: o.size,
+        reduce_only,
+        reason: reason.into(),
+        leverage: 0.0,
+        signals: Vec::new(),
+    });
+}
 
 /// L1 前置情景 → 方向（只在这里定向）。
 pub(super) fn l1_side(kind: &IronBgKind) -> Option<Side> {
