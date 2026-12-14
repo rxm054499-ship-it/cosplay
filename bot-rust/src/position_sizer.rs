@@ -121,11 +121,20 @@ impl FixedFracSizer {
             return None;
         }
 
+        // 入场挂单方向：
+        // - BTP1 breakout entry = "trigger"（Z 单：多单挂现价上方等涨 hi≥px；空单挂下方等跌 lo≤px）
+        //   entry_price 来自 runbox 边界，等突破触发。
+        // - 其余信号（回踩、预测、触碰）= "limit"（RB 单：多等价格回踩 lo≤px；空等反弹 hi≥px）
+        let is_btp1_breakout = signal.source == "btp1"
+            && (signal.reason.starts_with("btp1_breakout_fib618_")
+                || signal.reason.starts_with("btp1_breakout_fib382_"));
+        let order_type = if is_btp1_breakout { "trigger" } else { "limit" };
+
         let entry = OrderIntent {
             symbol: signal.symbol.clone(),
             side: signal.side,
             action: "place".into(),
-            order_type: "limit".into(),
+            order_type: order_type.into(),
             price: entry_price,
             size,
             reduce_only: false,

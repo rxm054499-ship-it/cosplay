@@ -65,16 +65,24 @@ pub(super) fn fib_levels(upper: f64, lower: f64) -> (f64, f64, f64) {
     )
 }
 
-/// 在 runbox（当前未走完的 5m 块）内，从前往后找第一根严格突破已收盘 K 线。
+/// 在 runbox（当前未走完的 5m 块）内，从前往后找第一根严格突破**前箱（b_prev）边界**的已收盘 K 线。
 ///
-/// - 只检查 `candidate` 方向的突破（Long → close > upper；Short → close < lower）。
-/// - 只看已收盘 K 线（`c.ts_ms + BAR_MS <= now_ms`），未收盘 K 线不算。
+/// 设计语义（用户确认 v6.0）：
+///   L1 前提：b_prev.close ≥ fib618 → Long；≤ fib382 → Short（方向只由前箱定）
+///   L2 决策：runbox 内已收盘 close 突破 b_prev 的箱沿（不是 runbox 自己的箱沿！）
+///     Long → close > prev_upper（前箱上沿被突破）
+///     Short → close < prev_lower（前箱下沿被突破）
+///
+/// - 只看已收盘 K 线（`c.ts_ms + BAR_MS <= now_ms`），未收盘不算。
 /// - 返回第一根命中的 Candle 引用；无命中返回 None。
+///
+/// 参数：
+///   prev_upper / prev_lower 是 b_prev（前箱）的上下沿，不是 runbox 的。
 pub(super) fn find_first_breakout<'a>(
     candles: &'a [Candle],
     run_start: i64,
-    upper_run: f64,
-    lower_run: f64,
+    prev_upper: f64,
+    prev_lower: f64,
     candidate: crate::types::Side,
     now_ms: i64,
 ) -> Option<&'a Candle> {
@@ -91,8 +99,8 @@ pub(super) fn find_first_breakout<'a>(
             continue;
         }
         let hit = match candidate {
-            crate::types::Side::Long => c.close > upper_run,
-            crate::types::Side::Short => c.close < lower_run,
+            crate::types::Side::Long => c.close > prev_upper,
+            crate::types::Side::Short => c.close < prev_lower,
         };
         if hit {
             return Some(c);

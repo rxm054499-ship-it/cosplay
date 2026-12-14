@@ -128,7 +128,7 @@ pub fn calc_symbol(
         return;
     }
 
-    let breakout = find_first_breakout(candles, run_start, run_upper, run_lower, candidate, now);
+    let breakout = find_first_breakout(candles, run_start, upper_p, lower_p, candidate, now);
     let Some(breakout_candle) = breakout else {
         trace.push(reason(symbol, "btp1_no_breakout"));
         return;
@@ -150,7 +150,16 @@ pub fn calc_symbol(
         Side::Short => entry_price - p.rr * risk,
     };
 
-    // ---- P6：产出 Signal（入场 + SL/TP 一次性下发）----
+    // ---- P6：同方向持仓闸门（避免同方向重复开仓，加仓是显式的后续功能）----
+    let already_open = snapshot.strategy_positions.iter().any(|p| {
+        p.symbol == symbol && p.side == candidate && p.qty > 0.0 && p.strategy == "btp1"
+    });
+    if already_open {
+        trace.push(reason(symbol, "btp1_foreign_position"));
+        return;
+    }
+
+    // ---- P7：产出 Signal（入场 + SL/TP 一次性下发）----
     let reason_str = match candidate {
         Side::Long => "btp1_breakout_fib618_long".to_string(),
         Side::Short => "btp1_breakout_fib382_short".to_string(),
@@ -177,14 +186,10 @@ pub fn calc_symbol(
         stack_weight: 1.0,
     });
 
-    trace.push(reason(symbol, &format!(
-        "{}_{}_entry={}_sl={}_tp={}",
-        "btp1_entry",
-        match candidate { Side::Long => "long", Side::Short => "short" },
-        fmt(entry_price),
-        fmt(stop_loss),
-        fmt(take_profit),
-    )));
+    trace.push(reason(symbol, match candidate {
+        Side::Long => "btp1_entry_long",
+        Side::Short => "btp1_entry_short",
+    }));
 }
 
 fn fmt(v: f64) -> String {
@@ -426,15 +431,17 @@ mod tests {
     // ──────────────────────────────────────────────────────────────────────
     #[test]
     fn unclosed_breakout_ignored() {
-        // runbox 第 5 根 K 线未收盘 → 不计入 close 判定
+        // b_prev：upper=100.0 lower=99.6 close=100.0 → Long candidate (close≥fib618=99.848)
+        // runbox：K9（最后一根）未收盘，所以只有 close≤100.0 的已收盘 K 线
+        //   已收盘 close=100.0, 99.8 都 ≤ prev_upper=100.0 → 不触发 breakout
+        // now = BASE + 9*BAR_MS（最后一根 K 线未收盘）
         let mut rows = Vec::new();
         for i in 0..5i64 {
             rows.push(candle(BASE + i * BAR_MS, 99.9, 100.0, 99.6, 100.0));
         }
         for i in 5..10i64 {
-            rows.push(candle(BASE + i * BAR_MS, 100.0, 100.2, 99.8, 100.15));
+            rows.push(candle(BASE + i * BAR_MS, 100.0, 100.2, 99.8, 100.0));
         }
-        // now = BASE + 9*BAR_MS（最后一根 K 线未收盘）
         let s = snapshot(rows, 9);
         let (sigs, trace) = run(&s);
         assert!(sigs.is_empty());
