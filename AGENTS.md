@@ -35,4 +35,5 @@
 - 不动无关文件、不加未被要求的功能。
 - Rust 改动需 `cargo test` 通过并同步检查 Python 调用方；策略改动需提醒用户用回测复核（回测再回测）。
 - 用户可见行为变更记入 `CHANGELOG.md` 的 `Unreleased`。
+- 报告与日志中的决策原因码 / 平仓原因码必须附中文释义，且释义必须与当前策略逻辑同步；策略逻辑变更时同步更新报告释义表（`scripts/render_btp1_chart_report.py`、`src/bigbi/backtest/report.py`），已下线的规则与原因码不得再出现在报告中。
 - 凭据、私有配置、日志、本机路径不得进入公共产物；`api-keys.json` 永不入库。

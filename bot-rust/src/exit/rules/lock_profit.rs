@@ -1,4 +1,4 @@
-//! v6.2 R9 定时保本锁 + v6.3 R10 跨 slice 事件驱动半锁盈。
+//! v6.4 R9 定时追踪锁 + v6.3 R10 跨 slice 事件驱动半锁盈。
 //!
 //! 两条规则合并在一次遍历里跑——同一份 slices 只读一遍，R1 "只收紧"铁律
 //! 统一裁决，取最紧的 target 产出意图。
@@ -147,10 +147,13 @@ pub fn tick(snapshot: &StateSnapshot) -> Vec<OrderIntent> {
         }
 
         // ==== 初始 R 大小（从 current_stop 反推） ====
+        // current_stop 只在入场时写入、从不被锁盈规则改写，因此它就是原始止损线，
+        // r_price 整个持仓周期恒定 = 入场价到原始止损线的距离。
         let r_bps = match slice.side {
             Side::Long => (slice.entry - current_stop) / slice.entry * 10_000.0,
             Side::Short => (current_stop - slice.entry) / slice.entry * 10_000.0,
         };
+        let r_price = (slice.entry - current_stop).abs();
         if r_bps <= 0.0 {
             continue; // 初始止损在错误方向 → 策略 bug → fail closed
         }
@@ -185,7 +188,9 @@ pub fn tick(snapshot: &StateSnapshot) -> Vec<OrderIntent> {
             }
         }
 
-        // ==== R9：定时保本锁 target ====
+        // ==== R9：定时追踪锁 target（每周期抬到现价 1.2R，不松过原始止损线）====
+        // slice.stop 恒为原始止损线（锁盈规则不改写它），R1「只收紧」裁决天然保证
+        // 新 target 永不松过原始止损线：浮盈 ≤ 0.2R 时 target 落在原始止损外侧，直接被拒。
         let mut r9_target: Option<f64> = None;
         if ep.r9_lock_enabled {
             let duration_ms = now_ms - slice.opened_ms;
@@ -206,11 +211,10 @@ pub fn tick(snapshot: &StateSnapshot) -> Vec<OrderIntent> {
                             })
                             .unwrap_or(true);
                         if tp_ok {
-                            // 保本锁：entry ± buffer（多空）
-                            let be_buffer = ep.r9_be_buffer_bps / 10_000.0 * slice.entry;
+                            // 追踪锁：现价 ∓ 1.2R（R 以原始止损线为基准）
                             let raw = match slice.side {
-                                Side::Long => slice.entry + be_buffer,
-                                Side::Short => slice.entry - be_buffer,
+                                Side::Long => mark - 1.2 * r_price,
+                                Side::Short => mark + 1.2 * r_price,
                             };
                             r9_target = Some(raw);
                         }
@@ -483,7 +487,6 @@ mod tests {
                 r9_lock_enabled: false,
                 r9_lock_interval_ms: 180_000,
                 r9_profit_min_bps: 0.0,
-                r9_be_buffer_bps: 2.0,
                 r10_enabled: true,
                 r10_event_min_r: 0.5,
                 r10_new_entry_window_ms: 5_000,
@@ -555,7 +558,6 @@ mod tests {
                 r9_lock_enabled: false,
                 r9_lock_interval_ms: 180_000,
                 r9_profit_min_bps: 0.0,
-                r9_be_buffer_bps: 2.0,
                 r10_enabled: true,
                 r10_event_min_r: 0.5,
                 r10_new_entry_window_ms: 5_000,
@@ -612,7 +614,6 @@ mod tests {
                 r9_lock_enabled: false,
                 r9_lock_interval_ms: 180_000,
                 r9_profit_min_bps: 0.0,
-                r9_be_buffer_bps: 2.0,
                 r10_enabled: true,
                 r10_event_min_r: 0.5,
                 r10_new_entry_window_ms: 5_000,
@@ -623,6 +624,102 @@ mod tests {
         assert!(
             intents.is_empty(),
             "profit 0.1R < min_r 0.5 → gate should block"
+        );
+    }
+
+    #[test]
+    fn r9_trailing_lock_steps_with_mark() {
+        // v6.4 R9：持仓满一个周期 + 浮盈 → 止损抬到现价 1.2R 处
+        // entry=80000, 原始止损 75000 → 1R=5000；mark=90000 → target = 90000 − 1.2×5000 = 84000
+        let slice = StrategyPosition {
+            strategy: "btp1".into(),
+            symbol: "BTC-USDT-SWAP".into(),
+            side: Side::Long,
+            qty: 10.0,
+            entry: 80000.0,
+            opened_ms: 820_000, // duration = 180_000，正好落在整点窗口
+            stop: Some(75000.0),
+            target: None,
+            realized_qty: 0.0,
+            stage: 0,
+            peak_r: 0.0,
+            guard_hold_ms: 0,
+        };
+        let mut snap = make_min_snapshot(1_000_000, vec![slice], vec![]);
+        let mut symbols = snap.params.symbols.clone();
+        symbols.push(crate::types::SymbolStrategy {
+            symbol: "BTC-USDT-SWAP".into(),
+            group: "g".into(),
+            leverage: 2.0,
+            resistance_band: None,
+            btp1: None,
+            btp2: None,
+            exit: Some(ExitParams {
+                enabled: true,
+                r9_lock_enabled: true,
+                r9_lock_interval_ms: 180_000,
+                r9_profit_min_bps: 0.0,
+                r10_enabled: false,
+                r10_event_min_r: 0.5,
+                r10_new_entry_window_ms: 5_000,
+            }),
+        });
+        snap.params = crate::types::StrategySet { symbols };
+        let intents = tick(&snap);
+        let place = intents
+            .iter()
+            .find(|i| i.action == "place")
+            .expect("R9 trailing lock should place a new stop");
+        assert_eq!(place.price, 84000.0, "target = mark − 1.2R");
+        assert!(place.reduce_only);
+        assert!(place.reason.starts_with("exit_be_btp1_lock"));
+    }
+
+    #[test]
+    fn r9_never_looser_than_original_stop() {
+        // 浮盈 0.0125R → target = 80100 − 6000 = 74100 < 原始止损 75000
+        // → R1「只收紧」拒绝，不挂出比原始止损更松的单
+        let slice = StrategyPosition {
+            strategy: "btp1".into(),
+            symbol: "BTC-USDT-SWAP".into(),
+            side: Side::Long,
+            qty: 10.0,
+            entry: 80000.0,
+            opened_ms: 820_000,
+            stop: Some(75000.0),
+            target: None,
+            realized_qty: 0.0,
+            stage: 0,
+            peak_r: 0.0,
+            guard_hold_ms: 0,
+        };
+        let mut snap = make_min_snapshot(1_000_000, vec![slice], vec![]);
+        if let Some(t) = snap.tickers.first_mut() {
+            t.last = 80100.0; // 浮盈 100
+        }
+        let mut symbols = snap.params.symbols.clone();
+        symbols.push(crate::types::SymbolStrategy {
+            symbol: "BTC-USDT-SWAP".into(),
+            group: "g".into(),
+            leverage: 2.0,
+            resistance_band: None,
+            btp1: None,
+            btp2: None,
+            exit: Some(ExitParams {
+                enabled: true,
+                r9_lock_enabled: true,
+                r9_lock_interval_ms: 180_000,
+                r9_profit_min_bps: 0.0,
+                r10_enabled: false,
+                r10_event_min_r: 0.5,
+                r10_new_entry_window_ms: 5_000,
+            }),
+        });
+        snap.params = crate::types::StrategySet { symbols };
+        let intents = tick(&snap);
+        assert!(
+            intents.is_empty(),
+            "target looser than original stop → R1 must reject, got {intents:?}"
         );
     }
 }

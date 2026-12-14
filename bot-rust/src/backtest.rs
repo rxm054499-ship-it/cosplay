@@ -510,7 +510,7 @@ fn run_with_decider(
                             })
                         }
                         // 止盈是限价单：按触发价成交，不吃滑点。
-                        "algo_tp" => {
+                        "algo_tp" | "algo_tp_limit" => {
                             if limit_touched(sample, sample, order.price) {
                                 Some(order.price)
                             } else {
@@ -550,7 +550,7 @@ fn run_with_decider(
                                 bar.open * (1.0 - slip)
                             })
                         }
-                        "algo_tp" => {
+                        "algo_tp" | "algo_tp_limit" => {
                             if limit_touched(bar.high, bar.low, order.price) {
                                 Some(order.price)
                             } else {

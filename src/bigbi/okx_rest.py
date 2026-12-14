@@ -666,11 +666,14 @@ class OkxRest:
         kind: str,
         pos_side: str | None,
         reduce_only: bool,
+        order_px: str | None = None,
     ) -> dict:
-        """条件止盈/止损单（ordType=conditional，触发后市价成交）。
+        """条件止盈/止损单（ordType=conditional）。
 
         `kind` = "tp" 只带 tpTriggerPx，`kind` = "sl" 只带 slTriggerPx；
         tpslMode=partial 允许按数量分批挂（TP1 / TP2 / SL）。
+        `order_px` 缺省为 `-1`（触发后市价成交）；传入价格则触发后按限价挂单成交。
+        止损一律用 `-1`，保证浮亏单一定离场。
         """
         if kind not in ("tp", "sl"):
             raise OkxApiError(f"条件单类型非法: {kind!r}")
@@ -684,7 +687,7 @@ class OkxRest:
         }
         if kind == "tp":
             body["tpTriggerPx"] = trigger_px
-            body["tpOrdPx"] = "-1"
+            body["tpOrdPx"] = order_px or "-1"
         else:
             body["slTriggerPx"] = trigger_px
             body["slOrdPx"] = "-1"

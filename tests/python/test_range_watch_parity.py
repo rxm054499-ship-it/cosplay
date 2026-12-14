@@ -15,7 +15,7 @@ import pytest
 
 from bigbi.range_watch.classify import analyze
 from bigbi.range_watch.params import ScanParams
-import bigbi_rust
+from bigbi import bigbi_rust
 
 
 # ---------------------------------------------------------------------------

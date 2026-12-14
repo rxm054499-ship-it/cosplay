@@ -78,20 +78,18 @@ profit_min_bps: float = 0.0   # 最低浮盈 bps，>0 才抬；0 = 刚盈利就�
 | **C. Trailing** | peak - trail | `peak_long - trail_r × R` | `peak_short - trail_r × R` | 跟随历史最高/最低价回撤 |
 | **D. 半锁盈** | (entry + mark) / 2 | `(entry + mark) / 2` | `(entry + mark) / 2` | 锁一半当前浮盈 |
 
-**推荐方案 A（保本锁）作为 v6.2 起点**，理由：
-1. 最简单、最可复现、无"事后 peak 计算"的复杂性
-2. 与之前 R2 的行为一致（虽然 R2 下线了，但"保本"这个动作语义清晰）
-3. 不依赖 peak 跟踪（不需要在 slice 账本里加 peak 字段）
-4. 回测标定后如果需要更激进的锁盈，升级到 B/C/D 不破坏数据契约
+**最终方案（v6.4 拍板，替代方案 A）：定时追踪锁——抬到现价 1.2R**
 
-**方案 A 的代码路径**：
+每个整点周期把止损抬到**离现价 1.2R** 处（多单挂现价下方、空单挂上方），
+随现价逐周期抬进；R 以原始止损线为基准（`slice.stop` 从不被锁盈规则改写，恒为原始止损）。
+「不能超过原始止损线」由 R1「只收紧」裁决天然保证：浮盈 ≤ 0.2R 时 target
+落在原始止损外侧，直接被拒，不会挂出更松的止损。
 
 ```rust
-// 多单：止损抬到 entry ± buffer（确保不亏）
-// 空单：同理
-let target = match slice.side {
-    Side::Long => slice.entry + be_buffer,   // buffer 防止手续费/滑点
-    Side::Short => slice.entry - be_buffer,
+// 多单：止损抬到现价下方 1.2R；空单：抬到现价上方 1.2R
+let raw = match slice.side {
+    Side::Long => mark - 1.2 * r_price,   // r_price = |entry − 原始止损|
+    Side::Short => mark + 1.2 * r_price,
 };
 ```
 
@@ -154,10 +152,10 @@ plan_exits(snapshot, trace)
                      Short => (entry - mark) / entry * 10000,
                  }
                  if profit_bps < profit_min_bps → 跳过（不够盈利）
-             P8 目标止损（方案 A：保本锁）：
+             P8 目标止损（v6.4：定时追踪锁）：
                  target = match side {
-                     Long  => entry + be_buffer_bps / 10000 * entry,
-                     Short => entry - be_buffer_bps / 10000 * entry,
+                     Long  => mark - 1.2 * r_price,   // r_price = |entry − 原始止损|
+                     Short => mark + 1.2 * r_price,
                  }
              P9 R1 只收紧：
                  if not tighter(target, slice.stop) → 跳过
@@ -203,7 +201,7 @@ pub struct ExitParams {
     pub r9_lock_enabled: bool,
     pub r9_lock_interval_ms: i64,       // 默认 3 * 60_000
     pub r9_profit_min_bps: f64,         // 默认 0.0（刚盈利就抬）
-    pub r9_be_buffer_bps: f64,          // 默认 2.0（防手续费）
+    // v6.4：r9_be_buffer_bps 已删除（保本锁改为现价 1.2R 追踪锁）
 }
 ```
 
@@ -212,11 +210,10 @@ pub struct ExitParams {
 ```python
 class ExitConfig(BaseModel):
     enabled: bool = True
-    # v6.2 新增：
-    r9_lock_enabled: bool = True                  # 默认开启
+    # v6.2 新增（R9 默认关闭，等回测标定后开启）：
+    r9_lock_enabled: bool = False                # v6.4 定时追踪锁（现价 1.2R）
     r9_lock_interval_ms: int = 3 * 60_000        # 3 分钟
     r9_profit_min_bps: float = 0.0                # 盈利 > 0 bps 就抬
-    r9_be_buffer_bps: float = 2.0                 # 保本留 2bps buffer
 ```
 
 ### 4.3 StrategyPosition 账本
@@ -487,7 +484,8 @@ pub struct ExitParams {
     #[serde(default)]
     pub r9_profit_min_bps: f64,        // 默认 0.0
     #[serde(default)]
-    pub r9_be_buffer_bps: f64,         // 默认 2.0
+    pub r9_profit_min_bps: f64,        // 默认 0.0
+    // v6.4：r9_be_buffer_bps 已删除（保本锁改为现价 1.2R 追踪锁）
     // v6.3 R10（跨 slice 半锁盈）：
     #[serde(default)]
     pub r10_enabled: bool,

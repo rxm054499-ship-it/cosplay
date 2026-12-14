@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import bigbi_rust
+from bigbi import bigbi_rust
 
 from .account import AccountSnapshot, create_rest, refresh_account
 from .budget import Budget, compute_budget

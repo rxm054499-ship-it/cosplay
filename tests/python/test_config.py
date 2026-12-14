@@ -60,11 +60,13 @@ def test_strategy_set_matches_rust_contract():
     assert set(s) == {"symbols"}
     assert [x["symbol"] for x in s["symbols"]] == symbols
     for item in s["symbols"]:
-        assert set(item) == {"symbol", "group", "leverage", "resistance_band", "btp1"}
+        assert set(item) == {"symbol", "group", "leverage", "resistance_band", "btp1", "btp2", "exit"}
         assert item["group"] == cfg.group_name_of(item["symbol"])
         assert item["leverage"] == cfg.group_of(item["symbol"]).leverage
         assert item["resistance_band"] is None
         assert item["btp1"] is None
+        assert item["btp2"] is None
+        assert item["exit"] == {"enabled": True}
 
 
 def test_strategy_set_includes_resistance_band_when_configured(tmp_path):
@@ -82,82 +84,35 @@ def test_strategy_set_includes_resistance_band_when_configured(tmp_path):
 
 def test_strategy_set_includes_btp1_when_configured(tmp_path):
     raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    raw["coin_groups"]["majors"]["btp1"] = {"enabled": True}
+    raw["coin_groups"]["majors"]["btp1"] = {
+        "enabled": True,
+        "rr": 2.0,
+        "fixed_margin_usdt": 100.0,
+        "leverage_min": 1.0,
+        "leverage_max": 125.0,
+        # v6.0 已下线的旧离场参数：extra="ignore" 应直接丢弃，不得透传给 Rust
+        "be_trigger_r": 1.2,
+        "be_buffer_bps": 12.0,
+        "near_breakout_bps": 2.0,
+        "indicator_exit_enabled": False,
+        "time_stop_bars": 8,
+        "runner_enabled": False,
+        "gravity_enabled": False,
+    }
     p = tmp_path / "okx_demo_main.json"
     p.write_text(json.dumps(raw), encoding="utf-8")
     cfg = load_config(p)
     bt = cfg.strategy_set(["BTC-USDT-SWAP"])["symbols"][0]["btp1"]
     assert bt["enabled"] is True
-    assert bt["rr"] == 1.5
-    assert bt["margin_frac"] == 0.30
-    assert bt["fixed_margin_usdt"] == 0.0
-    assert bt["leverage_min"] == 50
-    assert bt["leverage_max"] == 100
-    assert bt["be_trigger_r"] == 1.2
-    assert bt["be_buffer_bps"] == 12.0
-    assert bt["near_breakout_bps"] == 2.0
-    assert bt["near_min_body_frac"] == 0.5
-    assert bt["r_mode"] == "entry_stop"
-    assert bt["min_tp_bps"] == 14.0
-    assert bt["fib_enabled"] is False
-    assert bt["fib_ratio"] == 0.5
-    assert bt["spin_trend_bars"] == 10
-    assert bt["spin_trend_move_pct"] == 0.5
-    assert bt["indicator_exit_enabled"] is False
-    assert bt["rsi_periods"] == [6, 12, 24]
-    assert bt["rsi_extreme_min_count"] == 2
-    assert bt["kdj_k_smooth"] == 3
-    assert bt["kdj_d_smooth"] == 3
-    assert bt["entry_quote_enabled"] is False
-    assert bt["time_stop_bars"] == 8
-    assert bt["signal_sizing_enabled"] is False
-    assert bt["rsi_overbought"] == 70.0
-    assert bt["rsi_oversold"] == 30.0
-    assert bt["kdj_n"] == 9
-    assert bt["kdj_warmup_bars"] == 60
-    assert bt["indicator_exit_cancel_bars"] == 2
-    assert bt["runner_enabled"] is False
-    assert bt["runner_trigger_r"] == 1.0
-    assert bt["runner_trigger_bars"] == 3
-    assert bt["pred_entry_enabled"] is False
-    assert bt["gravity_enabled"] is False
-    assert bt["gravity_nodes_min"] == [0, 30, 45]
-    assert bt["gravity_boost_mult"] == 1.5
-
-
-def test_btp1_rejects_runner_trigger_at_or_beyond_take_profit(tmp_path):
-    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    raw["coin_groups"]["majors"]["btp1"] = {
-        "enabled": True,
-        "runner_enabled": True,
-        "runner_trigger_r": 1.5,
-    }
-    p = tmp_path / "okx_demo_main.json"
-    p.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ConfigError, match="runner_trigger_r"):
-        load_config(p)
-
-
-def test_btp1_rejects_invalid_gravity_nodes(tmp_path):
-    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    raw["coin_groups"]["majors"]["btp1"] = {
-        "enabled": True,
-        "gravity_enabled": True,
-        "gravity_nodes_min": [0, 60],
-    }
-    p = tmp_path / "okx_demo_main.json"
-    p.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ConfigError, match="gravity_nodes_min"):
-        load_config(p)
-
-
-def test_btp1_rejects_breakeven_at_or_beyond_take_profit(tmp_path):
-    raw = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    raw["coin_groups"]["majors"]["btp1"] = {"enabled": True, "be_trigger_r": 1.5}
-    p = tmp_path / "okx_demo_main.json"
-    p.write_text(json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ConfigError, match="be_trigger_r"):
-        load_config(p)
+    assert bt["rr"] == 2.0
+    assert bt["fixed_margin_usdt"] == 100.0
+    assert bt["leverage_min"] == 1.0
+    assert bt["leverage_max"] == 125.0
+    # 旧离场参数不得出现在透传给 Rust 的 params 里
+    for legacy in ("be_trigger_r", "be_buffer_bps", "near_breakout_bps",
+                   "indicator_exit_enabled", "time_stop_bars", "runner_enabled",
+                   "gravity_enabled"):
+        assert legacy not in bt
 
 
 def test_group_rejects_two_strategies(tmp_path):

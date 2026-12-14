@@ -26,8 +26,9 @@ BOX_BARS = 5
 TF15_MS = 15 * BAR_MS
 HOUR_MS = 60 * BAR_MS
 
-# BTP1 箱体类型（kind 0-5，其中 2/5 已废弃保留编号兼容）
-KIND_STRICT, KIND_NEAR, KIND_SPIN, KIND_NONE, KIND_LAST, KIND_BOTH = 0, 1, 2, 3, 4, 5
+# BTP1 箱体类型（kind 编号保留兼容历史数据；v6.0 起仅产出 0 严格突破 / 3 无信号，
+# 近突破 / 纺锤否决 / 末根破沿 / 两者并存 已随旧策略下线，报告不再绘制）
+KIND_STRICT, KIND_NONE = 0, 3
 # BTP2 候选趋势箱体（kind 6-7 加速上/下废弃）
 KIND_BTP2_SUPER_UP, KIND_BTP2_ACCEL_UP, KIND_BTP2_SUPER_DOWN, KIND_BTP2_ACCEL_DOWN = 6, 7, 8, 9
 # BTP2 入场场景（kind 10-14 = 一·多延续 / 二·多衰竭 / 三·空延续 / 四·空衰竭 / 五·坍缩箱体）
@@ -37,10 +38,10 @@ KIND_BTP2_SC5_COLLAPSE = 14
 
 KIND_CN = (
     "严格突破",
-    "近突破",
+    "（已废弃·近突破）",
     "（已废弃·纺锤否决）",
     "无信号",
-    "末根破沿",
+    "（已废弃·末根破沿）",
     "（已废弃·两者并存）",
     "BTP2·超级上",
     "（已废弃·加速上涨）",
@@ -56,9 +57,9 @@ KIND_COLORS = [
     "#ef4444", "#f97316", "#dc2626", "#ea580c",
     "#22c55e", "#e11d48", "#64748b", "#0891b2", "#a855f7",
 ]
-# kind 分组（前端过滤）— 2/5/6/7/8/9 已废弃/不绘制
+# kind 分组（前端过滤）— 1/2/4/5/6/7/8/9 已废弃/不绘制
 KIND_GROUP = {
-    "btp1":      [0, 1, 4],
+    "btp1":      [0],
     "none":      [3],
     "btp2":      [10, 11, 12, 13, 14],  # 五种入场场景
 }
@@ -75,79 +76,65 @@ ENTRY_MODE_CN = {
 # 平仓 / 决策 reason -> 中文含义；表格统一显示"中文（code）"，便于对照日志。
 # 覆盖 BTP1 所有已出现 reason + BTP2 reason + 通用退出 reason。
 REASON_CN = {
-    # ===== BTP1 入场 =====
-    "btp1_entry": "突破开仓：监控块收盘突破箱体沿",
-    "btp1_pred_entry": "预测开仓：箱体沿附近提前挂限价单",
-    "btp1_fib_entry": "回踩开仓：突破后回踩斐波那契位入场",
-    "btp1_rebreak_entry": "再突破开仓：回踩后再次突破入场",
-    "btp1_touch_entry": "触碰开仓：两次触沿后挂沿价限价，最后一根触碰即成交",
-    # ===== BTP1 入场前否决 / 跳过 =====
-    "btp1_touch_ambiguous": "触碰否决：两触方向不明，上下沿次数都达标，跳过",
-    "btp1_touch_veto": "触碰否决：触沿方向正是纺锤单侧否决侧",
-    "btp1_monitor_spin_veto": "监控块纺锤否决：监控块内出现纺锤线，整箱放弃",
-    "btp1_breakout_ambiguous": "突破模糊：多空同时沿边界，跳过",
-    "btp1_spin_veto": "纺锤单侧否决：箱内最后一根纺锤线的顺势侧被否决",
-    "btp1_spin_no_history": "纺锤否决无历史：纺锤趋势判定所需前序 K 线缺失",
-    "btp1_no_stop_force_exit": "强制离场：持仓但初始止损无法推导，风控兜底市价平",
-    "btp1_entry_window_missed": "入场窗口错过：runbox 收盘后限价单未成交，入场作废",
-    "btp1_entry_pending": "入场进行中：已有挂单等待成交，新决策不重复挂单",
-    "btp1_stack_limit": "持仓堆叠限制：同方向持仓数已达上限",
-    "btp1_stack_opposite_ignored": "反向持仓忽略：已有反向持仓时跳过新入场",
-    "btp1_foreign_position": "外部持仓：该仓位由其他策略/路径开设，BTP1 不接管管理",
-    "btp1_fib_wait": "斐波那契等待：回踩未到目标位，继续等待",
-    "btp1_no_stop": "止损计算失败：箱体沿 / 止损推导异常",
-    "btp1_no_mark": "锚点计算失败：触发位置锚点异常",
-    "btp1_bad_mark": "锚点异常：锚点 price 偏离箱沿",
-    "btp1_cost_gate": "手续费门槛拦截：预估成本超过限额，放弃入场",
-    "btp1_gravity_boost": "重力节点加仓：前两根 15m 被刺破，信号加权",
-    "btp1_no_budget": "预算不足：账户可用权益不够开仓",
-    "btp1_leverage_or_size_rejected": "杠杆/规模被拒：Sizer 返回 None，不挂单",
-    "btp1_no_data": "无 K 线数据：策略启动时 bars 不足",
-    "btp1_bad_data": "坏数据：K 线 OHLC 异常",
-    "btp1_bad_params": "参数非法：BTP1 配置缺失或超限",
-    "btp1_no_instrument": "无交易标的：symbol 未在白名单",
-    "btp1_bad_instrument": "标的异常：合约信息缺失",
-    "btp1_entry_requote": "入场重报价：Sizer 重新计算后返回新价格",
-    # ===== BTP1 平仓 / 退出 =====
-    "btp1_tp": "止盈：到达初始 1.5R 目标价成交",
-    "btp1_sl": "初始止损：突破 K 线另一端被击穿",
-    "btp1_sl_be": "保本止损：浮盈后止损上移到保本价，回撤触发",
-    "btp1_be_exit": "保本离场：浮盈后价格反抽越过保本价，市价平仓",
-    "btp1_be_no_history": "保本止损无历史：入场前 K 线缺失，无法推保本触发价",
-    "btp1_be_skip_cross_tp": "保本跳过：止损上移但价格已先到 TP 侧，暂不处理",
-    "btp1_force_exit": "强制离场：止损/止盈无法推导或风控兜底",
-    "btp1_bad_tp_force_exit": "目标价异常强制离场：TP 推导异常，风控平仓",
-    "btp1_time_stop": "时间止损：持仓超过设定根数仍未走出，市价离场",
-    "btp1_cancel_stale": "撤单：陈旧限价/条件单过期或被替换",
-    "btp1_rsi_spike_exit": "RSI 尖峰离场：RSI 连续峰谷反转，提前落袋",
-    "btp1_indicator_exit": "指标极值离场：RSI 与 KDJ 共振过热，提前止盈",
-    "btp1_indicator_exit_place": "指标离场挂单：挂出或重挂提前离场限价单",
-    "btp1_indicator_no_history": "指标离场无历史：计算指标所需 K 线缺失",
-    "btp1_runner_extreme_exit": "Runner 极值离场：追踪段出现指标极值，提前离场",
-    "btp1_runner_stall_exit": "Runner 停滞离场：下一箱体峰值不再抬高，提前离场",
-    "btp1_divergence_exit": "背离离场：价格创新高/低但 RSI 未同步，提前离场",
-    "btp1_reversal_exit": "转折点提前离场：收盘回到箱体 fib 位 + 放量 + 相对前两箱体创新极值",
-    "btp1_manage_exits": "退出管理：持仓存在期间的常规风控扫描（保本/指标/追踪止盈等）",
-    "btp1_exit_requote": "退出重报价：平仓限价被拒绝/撤销后重新报价",
-    # ===== BTP2 =====
-    "btp2": "BTP2 入场",
-    "btp2_dec_long": "BTP2 多决策：fib50 向上穿越",
-    "btp2_dec_short": "BTP2 空决策：fib50 向下穿越",
-    "btp2_wait": "BTP2 等待：fib50 无穿越或场景未匹配",
-    "btp2_bad_params": "BTP2 参数异常",
+    # ===== BTP1 入场（v6.0：前箱 fib 方向 + runbox 严格突破，贴前箱沿挂限价）=====
+    "btp1_breakout_fib618_long": "BTP1 前箱约束多：前箱 close ≥ fib618，只等上破",
+    "btp1_breakout_fib382_short": "BTP1 前箱约束空：前箱 close ≤ fib382，只等下破",
+    "btp1_entry_long": "BTP1 多头入场：runbox 内收盘严格突破前箱上沿",
+    "btp1_entry_short": "BTP1 空头入场：runbox 内收盘严格突破前箱下沿",
+    "btp1_pending_entry": "挂单等待：同价入场挂单已在场，不重复发信号",
+    "btp1_entry_cancel": "撤入场挂单：箱体换沿 / 中性 / 未突破，旧沿位挂单作废",
+    "btp1_no_breakout": "等待突破：runbox 内尚无收盘价严格突破前箱箱沿",
+    "btp1_neutral": "前箱中性：close 在 fib382~fib618 之间，无方向，撤单等待",
+    "btp1_wait_runbox": "等待 runbox：新 5m 块刚开盘且无已收盘 K 线，先撤单再等",
+    "btp1_runbox_invalid": "runbox 无效：已收盘 K 线高低点异常，撤单等待",
+    "btp1_prev_box_invalid": "前箱无效：前一个 5m 块 K 线缺失或高低点异常",
+    "btp1_zero_risk": "零风险拒绝：箱沿与 fib500 重合，R=0 无法定价",
+    "btp1_risk_reversed": "风险反向拒绝：入场价与止损价方向矛盾，放弃",
+    "btp1_foreign_position": "持仓闸门：同币同向已有 BTP1 持仓，不再开仓并撤残留挂单",
+    # ===== BTP1 平仓（入场一次性下发 SL/TP，此后只由 Exit Governor 接管）=====
+    "btp1_tp": "止盈：到 2R 目标价成交（R = 前箱箱沿 → fib500，触发后限价离场）",
+    "btp1_sl": "初始止损：前箱 fib500 被击穿（触发后市价离场，保证离场）",
+    # ===== BTP2 L1 前置情景（只定方向）=====
+    "btp2_sc1_long_cont": "BTP2 一·多延续：低点抬高 + 上沿继续抬高 → 做多",
+    "btp2_sc2_short_exh": "BTP2 二·空衰竭：铁底（高点降低 + 下沿走平）→ 反手做多",
+    "btp2_sc3_short_cont": "BTP2 三·空延续：高点降低 + 下沿继续降低 → 做空",
+    "btp2_sc4_long_exh": "BTP2 四·多衰竭：铁顶（低点抬高 + 上沿走平）→ 反手做空",
+    # ===== BTP2 L2 runbox 路径（只定路径）=====
+    "btp2_form_breakout_up": "BTP2 路径·向上越界：实时价突破虚拟箱体上沿",
+    "btp2_form_breakout_down": "BTP2 路径·向下越界：实时价跌破虚拟箱体下沿",
+    "btp2_form_mid_return_yin_yang": "BTP2 路径·中位回归·先阴后阳 → 多",
+    "btp2_form_mid_return_yang_yin": "BTP2 路径·中位回归·先阳后阴 → 空",
+    "btp2_form_slope_up": "BTP2 路径·斜向上：重心上移但未越界",
+    "btp2_form_slope_down": "BTP2 路径·斜向下：重心下移但未越界",
+    "btp2_sc0_undefined": "BTP2 路径未定型：L2 无法归类，等待",
+    # ===== BTP2 决策与过滤 =====
+    "btp2_dec_long": "BTP2 多决策：L1 方向 × L2 路径同时成立，做多",
+    "btp2_dec_short": "BTP2 空决策：L1 方向 × L2 路径同时成立，做空",
+    "btp2_wait": "BTP2 等待：L1 情景与 L2 路径未同时成立（含坍缩箱体 / 长影否决）",
+    "btp2_box_atr_fail": "BTP2 振幅不足：fib 基准箱体高度 < min_atr_ratio × ATR，跳过",
+    "btp2_no_runbox": "BTP2 runbox 未形成：当前 5m 块 K 线缺失",
+    "btp2_runbox_short": "BTP2 runbox 过短：有效 K 线不足 2 根，无法判定路径",
+    "btp2_amp_insufficient": "BTP2 振幅样本不足：最近 N 根已收盘 5m 箱体数量不够",
+    "btp2_bad_vbox": "BTP2 虚拟箱体无效：V(t) 高度为 0",
+    "btp2_bad_risk": "BTP2 风险超限：R > max_risk_ratio × 虚拟箱体高度，拒单",
+    "btp2_bad_tp": "BTP2 止盈无法推导：入场价与止损价重合",
+    "btp2_warmup": "BTP2 预热：K 线数量不足（箱体 × warmup + ATR）",
+    "btp2_no_boxes": "BTP2 无箱体：已收盘 5m 箱体不足 2 个",
     "btp2_no_data": "BTP2 无 K 线数据",
-    "btp2_warmup": "BTP2 预热：已知 5m 箱体不足",
-    "btp2_no_boxes": "BTP2 无箱体：5m 对齐失败",
-    "btp2_box_atr_fail": "BTP2 箱体振幅不足",
-    "btp2_no_runbox": "BTP2 无 runbox：下一个 5m 桶的 K 线缺失",
-    "btp2_runbox_short": "BTP2 runbox 过短：有效 K 线不足 2 根",
-    "btp2_sc1_long_cont": "BTP2 场景一：多延续（触 fib78.6% + 回调守 50~61.8）",
-    "btp2_sc2_long_exh": "BTP2 场景二：多衰竭（前置涨停停 + fib50 破或未触 fib78.6）",
-    "btp2_sc3_short_cont": "BTP2 场景三：空延续（触 fib23.6% + 反弹守 38.2~50）",
-    "btp2_sc4_short_exh": "BTP2 场景四：空衰竭（前置跌停停 + fib78.6 未突破）",
-    # ===== 通用 / 其他 =====
-    "hard_stop_loss": "硬止损：全系统统一硬止损规则触发",
-    "sizer_fixed": "Sizer 固定仓位：PositionSizer 返回固定保证金委托",
+    "btp2_bad_params": "BTP2 参数非法",
+    # ===== BTP2 平仓 =====
+    "btp2_tp": "BTP2 止盈：到 2R 目标价成交（R 按入场路径定价）",
+    "btp2_sl": "BTP2 止损：虚拟箱体止损被击穿（越界路径 = vf50 中位；挂单路径 = 箱体沿外扩）",
+    # ===== 通用 =====
+    "hard_stop_loss": "强平爆仓：杠杆仓位触及交易所强平价，按强平价平仓（100x 下常见）",
+    "exit_sweep_orphan": "R8 孤儿清理：策略持仓已消失，清理交易所残留的保护单",
+    "sizer_fixed": "固定仓位：按 fixed_margin_usdt × stack_weight 计算保证金开仓",
+}
+# 前缀类 reason（动态拼出来的 code）按前缀给中文释义
+REASON_PREFIX_CN = {
+    "sizer_": "仓位计算：信号增幅系数（重力 buff × 多信号联合凯利）",
+    "gravity_zone": "重力节点区：前两根 15m 被刺破，信号加权区间",
+    "exit_be_": "R9/R10 锁盈追踪止损：止损抬到现价 1.2R（R9）或浮盈中点（R10）后触发",
 }
 SIDE_CN = {"long": "多", "short": "空", "-": "无方向"}
 
@@ -155,6 +142,11 @@ SIDE_CN = {"long": "多", "short": "空", "-": "无方向"}
 def reason_label(code: str) -> str:
     """reason code -> “中文含义（code）”；未知 code 原样返回。"""
     text = REASON_CN.get(code)
+    if text is None:
+        for prefix, meaning in REASON_PREFIX_CN.items():
+            if code.startswith(prefix):
+                text = meaning
+                break
     return f"{text}（{code}）" if text else code
 
 
@@ -241,60 +233,19 @@ def good_bar(bar: dict) -> bool:
     return o > 0 and h > 0 and low > 0 and c > 0 and h >= low
 
 
-def last_bar_breaks_prev_edge(block: list[dict], prev_block: list[dict]) -> bool:
-    """箱体内最后一根 K 线收盘突破上一箱沿（“突破”用收盘；“触碰”另算）。"""
-    if len(prev_block) != 5 or not all(good_bar(b) for b in block + prev_block):
-        return False
-    prev_up = max(float(b["high"]) for b in prev_block)
-    prev_low = min(float(b["low"]) for b in prev_block)
-    close = float(block[-1]["close"])
-    return close > prev_up or close < prev_low
+def classify_box(block: list[dict], monitor: list[dict], p: dict) -> int:
+    """箱体类型（与 Rust BTP1 v6.0 同口径）：仅「严格突破」一种。
 
-
-def classify_box(block: list[dict], prev_block: list[dict], monitor: list[dict], p: dict) -> int:
-    """箱体类型（精简版）：末根破沿 → 严格突破 → 近突破 → 无信号。
-
-    已删除：纺锤单侧否决 / 两者并存（用户要求简化，Rust 侧决策逻辑保留）。
+    runbox（监控块 = 下一块 5m）内已收盘 close 越过本箱体沿 → 严格突破，否则无信号。
+    近突破 / 末根破沿等旧分类已随旧策略下线，报告不再产出（编号保留兼容历史数据）。
     """
-    if last_bar_breaks_prev_edge(block, prev_block):
-        return KIND_LAST
-
     up = max(float(b["high"]) for b in block)
     low = min(float(b["low"]) for b in block)
-    tol = float(p.get("near_breakout_bps") or 0.0) / 10_000.0
-    min_body = float(p.get("near_min_body_frac") or 0.0)
 
-    for j, candle in enumerate(monitor):
+    for candle in monitor:
         close = float(candle["close"])
         if close > up or close < low:
             return KIND_STRICT
-        rng = float(candle["high"]) - float(candle["low"])
-        body = abs(close - float(candle["open"]))
-        body_ok = rng > 0 and (min_body <= 0 or body / rng >= min_body)
-        long_near = (
-            body_ok
-            and tol > 0
-            and float(candle["high"]) >= up
-            and (up - close) / up <= tol
-        )
-        short_near = (
-            body_ok
-            and tol > 0
-            and float(candle["low"]) <= low
-            and (close - low) / low <= tol
-        )
-        if long_near == short_near:
-            continue
-        touched = False
-        for prev in monitor[:j]:
-            if long_near and float(prev["high"]) >= up * (1.0 - tol):
-                touched = True
-                break
-            if short_near and float(prev["low"]) <= low * (1.0 + tol):
-                touched = True
-                break
-        if touched:
-            return KIND_NEAR
     return KIND_NONE
 
 
@@ -335,12 +286,7 @@ def build_boxes(bars: list[dict], p: dict, entry_fills: list[dict]) -> list[list
                 break
             monitor.append(bars[j])
             j += 1
-        prev_block = bars[i - 5 : i] if i >= 5 else []
-        if prev_block and any(
-            int(b["ts_ms"]) != ts - (5 - k) * BAR_MS for k, b in enumerate(prev_block)
-        ):
-            prev_block = []
-        kind = classify_box(block, prev_block, monitor, p)
+        kind = classify_box(block, monitor, p)
         raw.append([ts, mon_end, up, low, kind])
 
     # 每笔开仓只归属一个箱体：监控窗口重叠时取 mon_end 最近（最大）的那个，避免重复标注。
@@ -958,10 +904,6 @@ td:first-child{text-align:left}
 <div class='legend'>
   <b>5m 箱体</b>
   <span><i class='sq' style='border-color:#0ea5e9;background:rgba(14,165,233,.08)'></i>严格突破</span>
-  <span><i class='sq' style='border-color:#f59e0b;background:rgba(245,158,11,.08)'></i>近突破</span>
-  <span><i class='sq' style='border-color:#7c3aed;background:rgba(124,58,237,.08)'></i>纺锤单侧否决（箱体相对上一箱趋势 + 纺锤）</span>
-  <span><i class='sq' style='border-color:#0d9488;background:rgba(13,148,136,.08)'></i>末根破沿</span>
-  <span><i class='sq' style='border-color:#6d28d9;background:rgba(109,40,217,.08)'></i>两者并存（纺锤否决优先）</span>
   <span><i class='sq' style='border-color:#94a3b8;background:rgba(148,163,184,.06)'></i>无信号</span>
   <b>重力节点</b>
   <span><i class='sq' style='border-color:#db2777;background:rgba(219,39,119,.06)'></i>前两根已收盘 15m 合并大箱体</span>
@@ -969,28 +911,23 @@ td:first-child{text-align:left}
   <span><i class='tri'></i>开仓（按箱体类型着色）</span>
   <span><i class='sq' style='border-color:#16a34a;border-style:dashed'></i>开仓委托价（多绿/空红虚线）</span>
   <span><i class='sq' style='border-color:#f97316;border-style:dashed'></i>预设止损/止盈（橙虚线）</span>
-  <span><i class='sq' style='border-color:#2563eb;border-style:solid'></i>决策修正离场线（彩色实线）</span>
   <span><i class='dot' style='background:#16a34a'></i>止盈</span>
   <span><i class='dot' style='background:#dc2626'></i>止损</span>
-  <span><i class='dot' style='background:#2563eb'></i>保本</span>
-  <span><i class='dot' style='background:#f59e0b'></i>指标离场</span>
-  <span><i class='dot' style='background:#7c3aed'></i>Runner 极值</span>
-  <span><i class='dot' style='background:#92400e'></i>Runner 停滞</span>
+  <span><i class='dot' style='background:#111827'></i>强平爆仓</span>
 </div>
 __PANELS__
 <section class='panel'><div class='head'><h2>平仓原因汇总</h2><span class='stat-line'>净盈亏 = 毛盈亏 − 开/平手续费</span></div>__REASON_TABLE__</section>
 <section class='panel'><div class='head'><h2>规则触发汇总</h2></div>__SUMMARY_TABLE__</section>
 <section class='panel'><div class='head'><h2>小时胜率分布</h2><span class='stat-line'>按平仓成交时刻的本地小时分桶，净盈亏 = 毛盈亏 − 平仓手续费</span></div>__HOUR_TABLE__</section>
-<div class='note'>5m 箱体=5 根已收盘 1m；严格/近突破/纺锤线按 Rust btp1 同口径分类，开仓箱体加粗。箱体内横线=该箱体触发的决策：蓝=严格突破、橙=近突破、紫=纺锤否决、灰=无信号；若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式（突破/预测/回踩）。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 决策口径（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时预设的初始止损与 1.5R 止盈；因保本/指标/RSI/Runner/时间止损等决策修正后，用对应颜色实线标出实际离场线。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
+<div class='note'>5m 箱体=5 根已收盘 1m；箱体类型与 Rust BTP1 v6.0 同口径，仅「严格突破」一种（runbox 内已收盘 close 越过前箱沿），开仓箱体加粗。若该箱体触发开仓，横线按方向显示绿(多)/红(空)并标注入场方式。重力节点大箱体=节点前两根已收盘 15m 的合并上下沿，节点开始 15 分钟内的 1m 刺破打点。RSI(6/12/24)/KDJ(9,3,3) 为 1m 指标参考（120 根预热）。平仓圆点旁数字 = 该笔净盈亏（毛盈亏 − 开/平手续费），绿盈红亏。开仓价线=多绿/空红虚线；橙虚线=开仓时一次性下发的初始止损（前箱 fib500 / BTP2 虚拟箱体止损）与 2R 止盈。悬停可看 OHLC 与振幅。滚轮缩放、拖拽平移、周期按钮切换 1m/5m/15m、窗口按钮切换时间跨度。</div>
 <script>
 const DATA=__DATA__;
 const STATE={};
 const TF={'1m':60000,'5m':300000,'15m':900000};
 const KIND_COLORS=['#0ea5e9','#f59e0b','#7c3aed','#94a3b8','#0d9488','#6d28d9','#ef4444','#f97316','#dc2626','#ea580c'];
-const KIND_CN=['严格突破','近突破','（已废弃·纺锤否决）','无信号','末根破沿','（已废弃·两者并存）','BTP2·超级上','BTP2·加速上','BTP2·超级下','BTP2·加速下',
-'BTP2·一·多延续','BTP2·二·多衰竭','BTP2·三·空延续','BTP2·四·空衰竭'];
-const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp1_sl_be:'#2563eb',btp1_be_exit:'#7c3aed',
-  btp1_indicator_exit:'#f59e0b',btp1_runner_extreme_exit:'#7c3aed',btp1_runner_stall_exit:'#92400e',btp1_reversal_exit:'#0891b2',hard_stop_loss:'#111827'};
+const KIND_CN=['严格突破','（已废弃·近突破）','（已废弃·纺锤否决）','无信号','（已废弃·末根破沿）','（已废弃·两者并存）','BTP2·超级上','BTP2·加速上','BTP2·超级下','BTP2·加速下',
+'BTP2·一·多延续','BTP2·二·空衰竭','BTP2·三·空延续','BTP2·四·多衰竭','BTP2·坍缩箱体'];
+const EXIT_COLORS={btp1_tp:'#16a34a',btp1_sl:'#dc2626',btp2_tp:'#16a34a',btp2_sl:'#dc2626',hard_stop_loss:'#111827'};
 const L=78, PW=1094, TOP=28, PH=246, VB=282, VH=30, RTOP=338, RH=62, KTOP=428, KH=62, W=1180, H=510;
 const VBOT=KTOP+KH;
 function fmtTime(t){const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -1024,12 +961,7 @@ function presetFor(d,entryTs,side,entryPx,reason){
   let stop=side==='long'?d.bars[bi][3]:d.bars[bi][2];
   if((side==='long'&&entryPx<=stop)||(side==='short'&&entryPx>=stop)){if(bi>0)stop=side==='long'?d.bars[bi-1][3]:d.bars[bi-1][2]}
   const r=Math.abs(entryPx-stop);if(!(r>0))return null;
-  return {stop:stop,tp:side==='long'?entryPx+1.5*r:entryPx-1.5*r,boxStart:best[0]};
-}
-function beTriggerTs(d,entryTs,closeTs,side,entryPx,r){
-  const i0=lowerBound(d.bars,entryTs),i1=lowerBound(d.bars,closeTs);
-  for(let i=i0;i<i1;i++){if(side==='long'?d.bars[i][2]>=entryPx+1.2*r:d.bars[i][3]<=entryPx-1.2*r)return d.bars[i][0]}
-  return null;
+  return {stop:stop,tp:side==='long'?entryPx+2*r:entryPx-2*r,boxStart:best[0]};
 }
 function modStartTs(d,closeTs){
   const ci=Math.max(0,Math.min(lowerBound(d.bars,closeTs)-1,d.bars.length-1));
@@ -1160,11 +1092,6 @@ function render(sym){
     if(cf&&cf[5]&&cf[5]!=='btp1_tp'&&cf[5]!=='btp1_sl'){
       const mcol=EXIT_COLORS[cf[5]]||'#64748b';
       let start=modStartTs(d,ct),mpx=cf[3];
-      if(ps&&(cf[5]==='btp1_sl_be'||cf[5]==='btp1_be_exit')){
-        mpx=side==='long'?pr*1.003:pr*0.997;
-        const bt=beTriggerTs(d,startTs,ct,side,pr,Math.abs(pr-ps.stop));
-        if(bt)start=bt;
-      }
       const mx1=Math.max(tx(start),L),mx2=Math.min(tx(ct),L+PW);
       if(mx2>mx1)line(parts,mx1,y(mpx),mx2,y(mpx),mcol,2.6,null,0.95);
     }
@@ -1380,8 +1307,6 @@ def build_panels(data: dict, result: dict) -> str:
     <span class='lbl'>箱体边框
       <label class='parent-cb'><input type='checkbox' data-parent='btp1' checked><b>BTP1</b></label>
       <button class='chip on' data-kind='0' data-parent='btp1'><i style='background:#0ea5e9'></i>严格突破</button>
-      <button class='chip on' data-kind='1' data-parent='btp1'><i style='background:#f59e0b'></i>近突破</button>
-      <button class='chip on' data-kind='4' data-parent='btp1'><i style='background:#0d9488'></i>末根破沿</button>
     </span>
     <span class='sep'></span>
     <span class='lbl'>BTP2 入场场景
@@ -1409,13 +1334,18 @@ def main() -> int:
     ap.add_argument("--config", default="configs/okx_02.json")
     ap.add_argument("--result", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--title", default="2026-12-06 · 固定 100U 保证金")
+    ap.add_argument("--title", default=None, help="缺省按回测区间自动生成")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     result = json.loads(Path(args.result).read_text(encoding="utf-8"))
     start_ms = int(result["start_ms"])
     end_ms = int(result["end_ms"])
+    if args.title is None:
+        args.title = (
+            f"{datetime.datetime.fromtimestamp(start_ms / 1000):%Y-%m-%d} ~ "
+            f"{datetime.datetime.fromtimestamp(end_ms / 1000):%Y-%m-%d} 回测"
+        )
     symbols = sorted({f["symbol"] for f in result.get("fills", [])})
     if not symbols:
         symbols = cfg.whitelisted_symbols()

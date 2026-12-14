@@ -15,6 +15,7 @@ pub(crate) fn initial_exit_orders(
     leverage: f64,
 ) -> (Option<OrderIntent>, Option<OrderIntent>) {
     match signal.source.as_str() {
+        "btp1" => btp1::exit::initial_orders(signal, size, leverage),
         "btp2" => btp2::exit::initial_orders(signal, size, leverage),
         _ => default_exit_orders(signal, size, leverage),
     }

@@ -61,7 +61,8 @@ class PlaceAction:
     price: Decimal
     contracts: Decimal
     reduce_only: bool
-    # limit | market | algo_tp | algo_sl | trigger（条件单/触发单的 price 字段是触发价）
+    # limit | market | algo_tp | algo_tp_limit | algo_sl | trigger
+    # （条件单/触发单的 price 字段是触发价；algo_tp_limit 触发后按该价限价成交）
     order_type: str = "limit"
 
 
@@ -172,17 +173,18 @@ def _plan_intent(
         "limit",
         "market",
         "algo_tp",
+        "algo_tp_limit",
         "algo_sl",
         "trigger",
     ):
         raise ExecutorError(
-            f"意图违反契约（只支持 place/cancel + limit/market/algo_tp/algo_sl/trigger）: "
+            f"意图违反契约（只支持 place/cancel + limit/market/algo_tp/algo_tp_limit/algo_sl/trigger）: "
             f"{intent}"
         )
     symbol = str(intent["symbol"])
     side = str(intent["side"])
     reduce_only = bool(intent["reduce_only"])
-    if order_type in ("algo_tp", "algo_sl") and not reduce_only:
+    if order_type in ("algo_tp", "algo_tp_limit", "algo_sl") and not reduce_only:
         raise ExecutorError(f"条件止盈止损只允许 reduce_only: {intent}")
     if order_type == "trigger" and reduce_only:
         raise ExecutorError(f"突破触发单只用于入场，不允许 reduce_only: {intent}")
@@ -215,7 +217,9 @@ def _plan_intent(
 
     ord_side = _order_side(side, reduce_only)
     # 市价单不下 px；保留原始参考价仅用于日志/记账，不做 tick 对齐。
-    if order_type in ("algo_tp", "algo_sl", "trigger") and not (raw_price > 0):
+    if order_type in ("algo_tp", "algo_tp_limit", "algo_sl", "trigger") and not (
+        raw_price > 0
+    ):
         raise ExecutorError(f"{symbol} {order_type} 缺少触发价: {intent}")
     price = (
         raw_price
@@ -353,7 +357,7 @@ class Executor:
             actions += 1
 
             is_market = place.order_type == "market"
-            is_algo = place.order_type in ("algo_tp", "algo_sl")
+            is_algo = place.order_type in ("algo_tp", "algo_tp_limit", "algo_sl")
             is_trigger = place.order_type == "trigger"
             price_s = plain(place.price)
             px_arg = None if is_market else price_s
@@ -421,9 +425,18 @@ class Executor:
                         side=place.ord_side,
                         sz=sz_s,
                         trigger_px=price_s,
-                        kind="tp" if place.order_type == "algo_tp" else "sl",
+                        kind=(
+                            "tp"
+                            if place.order_type in ("algo_tp", "algo_tp_limit")
+                            else "sl"
+                        ),
                         pos_side=place.pos_side,
                         reduce_only=rest_reduce_only,
+                        # 限价止盈：触发后按触发价挂限价单，不吃滑点；
+                        # 止损保持 -1（触发后市价离场）。
+                        order_px=(
+                            price_s if place.order_type == "algo_tp_limit" else None
+                        ),
                     )
                 elif is_trigger:
                     # Z 策略入场：突破触发价才进场（orderPx=-1 触发后市价成交）。

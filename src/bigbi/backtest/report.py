@@ -55,35 +55,34 @@ ENTRY_MODE_CN = {
 # reason -> (中文说明, English description)。表格统一“中文 + 英文 + 代码”，
 # 代码永远原样保留，便于和决策日志 / 交易日志逐条对照。
 REASON_DOC: dict[str, tuple[str, str]] = {
-    # ===== BTP1 入场 =====
-    "btp1_entry": ("突破开仓：runbox close 严格突破前箱体沿", "Breakout entry: runbox close strictly breaks prior-box edge"),
+    # ===== BTP1 入场（v6.0：前箱 fib 方向 + runbox 严格突破，贴前箱沿挂限价）=====
+    "btp1_breakout_fib618_long": ("前箱约束多：前箱 close ≥ fib618，只等上破", "Prior-box long bias: close >= fib618, waiting upside break"),
+    "btp1_breakout_fib382_short": ("前箱约束空：前箱 close ≤ fib382，只等下破", "Prior-box short bias: close <= fib382, waiting downside break"),
+    "btp1_entry_long": ("多头入场：runbox 内收盘严格突破前箱上沿", "Long entry: runbox close strictly breaks prior-box upper edge"),
+    "btp1_entry_short": ("空头入场：runbox 内收盘严格突破前箱下沿", "Short entry: runbox close strictly breaks prior-box lower edge"),
     # ===== BTP1 内部跳过 / 预热（每 tick 都推，不是决策，是 debug trace）=====
-    "btp1_warmup": ("预热跳过：K 线不足 30 根，策略还没跑起来", "Warmup skip: fewer than 30 candles, strategy not ready"),
-    "btp1_neutral": ("箱体 neutral：监控窗口 close 既没新高也没新低，跳过", "Neutral box: monitor window no new high/low, skipped"),
-    "btp1_no_breakout": ("无突破：runbox close 没突破前箱体边界（P4 阶段）", "No breakout: runbox close didn't cross prior-box boundary (P4 stage)"),
+    "btp1_warmup": ("预热跳过：K 线不足（2×5 根），策略还没跑起来", "Warmup skip: fewer than 2x5 candles, strategy not ready"),
+    "btp1_neutral": ("前箱中性：close 在 fib382~fib618 之间，无方向，撤单等待", "Neutral prior box: close between fib382/fib618, cancel and wait"),
+    "btp1_no_breakout": ("无突破：runbox 内尚无收盘价严格突破前箱箱沿", "No breakout: no closed runbox candle strictly beyond prior-box edge"),
+    "btp1_wait_runbox": ("等待 runbox：新 5m 块刚开盘且无已收盘 K 线，先撤单再等", "Wait runbox: fresh 5m block with no closed candle, cancel and wait"),
     # ===== BTP1 闸门 =====
-    "btp1_no_stop": ("无有效止损位，放弃开仓", "No valid stop: entry skipped"),
-    "btp1_cost_gate": ("成本闸门拒绝：预期收益不足以覆盖成本", "Cost gate rejected: expected edge below trading cost"),
-    "btp1_no_budget": ("预算不足：保证金分配不到该笔", "No budget: margin allocation rejected"),
-    "btp1_leverage_or_size_rejected": ("杠杆或下单量被交易所规格拒绝", "Leverage/size rejected by instrument spec"),
-    "btp1_foreign_position": ("存在非本策略持仓，跳过", "Foreign position held, skipped"),
+    "btp1_prev_box_invalid": ("前箱无效：前一个 5m 块 K 线缺失或高低点异常", "Invalid prior box: previous 5m block missing or bad extremes"),
+    "btp1_runbox_invalid": ("runbox 无效：已收盘 K 线高低点异常，撤单等待", "Invalid runbox: bad closed-candle extremes, cancel and wait"),
+    "btp1_zero_risk": ("零风险拒绝：箱沿与 fib500 重合，R=0 无法定价", "Zero risk: box edge equals fib500, R=0 cannot price"),
+    "btp1_risk_reversed": ("风险反向拒绝：入场价与止损价方向矛盾，放弃", "Risk reversed: entry on wrong side of stop, skipped"),
+    "btp1_entry_cancel": ("撤入场挂单：箱体换沿 / 中性 / 未突破，旧沿位挂单作废", "Cancel entry: box edge moved / neutral / no breakout, stale limit dropped"),
+    "btp1_pending_entry": ("挂单等待：同价入场挂单已在场，不重复发信号", "Pending entry: same-price resting order, signal suppressed"),
+    "btp1_foreign_position": ("持仓闸门：同币同向已有 BTP1 持仓，不再开仓并撤残留挂单", "Position gate: same-direction BTP1 position exists, entry blocked"),
+    "btp1_bad_margin": ("保证金参数非法：fixed_margin / margin_frac 配置异常", "Bad margin params: fixed_margin/margin_frac invalid"),
     # ===== BTP1 数据 / 参数 =====
     "btp1_bad_params": ("参数非法，跳过该币种", "Invalid params, symbol skipped"),
     "btp1_no_data": ("缺少 K 线行情", "Missing candle data"),
-    "btp1_bad_data": ("K 线数据非法", "Invalid candle data"),
-    "btp1_no_instrument": ("缺少合约规格", "Missing instrument spec"),
-    "btp1_bad_instrument": ("合约规格非法", "Invalid instrument spec"),
-    "btp1_no_mark": ("缺少标记价格", "Missing mark price"),
-    "btp1_bad_mark": ("标记价格非法", "Invalid mark price"),
-    # ===== BTP1 持仓管理 / 离场 =====
-    "btp1_tp": ("止盈：到 2R 目标价成交", "Take profit: 2R target filled"),
-    "btp1_sl": ("止损：前箱 fib500 被击穿", "Stop: prior-box fib500 breached"),
-    "btp1_force_exit": ("强制离场：止损/止盈无法推导或风控兜底", "Forced exit: stop/TP underivable or risk fallback"),
-    "btp1_no_stop_force_exit": ("无止损可推导，强制市价离场", "No derivable stop, forced market exit"),
-    "btp1_bad_tp_force_exit": ("止盈价非法，强制市价离场", "Invalid TP price, forced market exit"),
+    # ===== BTP1 平仓（入场一次性下发 SL/TP，此后只由 Exit Governor 接管）=====
+    "btp1_tp": ("止盈：到 2R 目标价成交（R = 前箱箱沿 → fib500）", "Take profit: 2R target filled (R = box edge to fib500)"),
+    "btp1_sl": ("初始止损：前箱 fib500 被击穿（触发后市价离场）", "Initial stop: prior-box fib500 breached (market exit on trigger)"),
     # ===== 总阀门（Exit Governor）=====
-    "exit_be_btp1_lock": ("阀门·R9/R10：总阀门锁盈——撤旧止损、挂半锁盈限价止损",
-                          "Governor R9/R10: lock-profit stop — replaced strategy SL with half-profit limit SL"),
+    "exit_be_btp1_lock": ("阀门·R9/R10：锁盈追踪——撤旧止损、挂 R9 追踪/R10 半锁盈限价止损",
+                          "Governor R9/R10: trailing/half-profit lock — replaced strategy SL with tightened limit SL"),
     "exit_be_btp2_lock": ("阀门·R9/R10：同上，BTP2 账户",
                           "Governor R9/R10: same for BTP2"),
     "exit_sweep_orphan_btp1": ("阀门·R8：孤儿止损清理——slice 已消失但 exit_* 止损还挂着",
@@ -130,7 +129,7 @@ REASON_DOC: dict[str, tuple[str, str]] = {
     # ===== 仓位分配 / 通用风控 =====
     "sizer_fixed": ("固定保证金下单：单信号走 FixedFracSizer", "Fixed-margin sizing: single signal via FixedFracSizer"),
     "sizer_kelly": ("凯利仓位下单：多信号叠加联合胜率", "Kelly sizing: multi-signal joint win rate"),
-    "hard_stop_loss": ("硬止损：触及全局风控止损线", "Hard stop: global risk stop line hit"),
+    "hard_stop_loss": ("强平爆仓：杠杆仓位触及交易所强平价，按强平价平仓", "Liquidation: leverage position hit exchange liq price, closed at liq price"),
 }
 REASON_CN = {code: cn for code, (cn, _en) in REASON_DOC.items()}
 REASON_EN = {code: en for code, (_cn, en) in REASON_DOC.items()}
@@ -138,20 +137,20 @@ REASON_EN = {code: en for code, (_cn, en) in REASON_DOC.items()}
 # 规则触发汇总的分组（顺序即展示顺序）
 REASON_GROUPS: dict[str, list[str]] = {
     "BTP1 · 入场": [
-        "btp1_entry",
+        "btp1_breakout_fib618_long", "btp1_breakout_fib382_short",
+        "btp1_entry_long", "btp1_entry_short",
     ],
     "BTP1 · 内部跳过 / 预热（debug trace，非决策）": [
-        "btp1_warmup", "btp1_neutral", "btp1_no_breakout",
+        "btp1_warmup", "btp1_neutral", "btp1_no_breakout", "btp1_wait_runbox",
     ],
-    "BTP1 · 闸门 / 数据": [
-        "btp1_no_stop", "btp1_cost_gate", "btp1_no_budget",
-        "btp1_leverage_or_size_rejected", "btp1_foreign_position",
-        "btp1_bad_params", "btp1_no_data", "btp1_bad_data",
-        "btp1_no_instrument", "btp1_bad_instrument", "btp1_no_mark", "btp1_bad_mark",
+    "BTP1 · 闸门": [
+        "btp1_prev_box_invalid", "btp1_runbox_invalid", "btp1_zero_risk",
+        "btp1_risk_reversed", "btp1_entry_cancel", "btp1_pending_entry",
+        "btp1_foreign_position", "btp1_bad_margin",
+        "btp1_bad_params", "btp1_no_data",
     ],
-    "BTP1 · 持仓管理 / 离场": [
-        "btp1_tp", "btp1_sl", "btp1_force_exit", "btp1_no_stop_force_exit",
-        "btp1_bad_tp_force_exit",
+    "BTP1 · 平仓": [
+        "btp1_tp", "btp1_sl",
     ],
     "总阀门（Exit Governor）": [
         "exit_be_btp1_lock", "exit_be_btp2_lock",

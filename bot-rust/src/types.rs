@@ -361,9 +361,6 @@ pub struct ExitParams {
     /// 最低浮盈 bps，>0 才抬；0 = 刚盈利就抬。
     #[serde(default)]
     pub r9_profit_min_bps: f64,
-    /// 保本锁的 buffer（bps），防止手续费/滑点；默认 2.0。
-    #[serde(default)]
-    pub r9_be_buffer_bps: f64,
 
     // ===== v6.3 R10：跨 slice 事件驱动半锁盈 =====
     #[serde(default)]
@@ -384,7 +381,6 @@ impl Default for ExitParams {
             r9_lock_enabled: false,
             r9_lock_interval_ms: 3 * 60_000,
             r9_profit_min_bps: 0.0,
-            r9_be_buffer_bps: 2.0,
             // v6.3 R10：默认关闭
             r10_enabled: false,
             r10_event_min_r: 0.5,

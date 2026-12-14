@@ -8,6 +8,50 @@
 
 ## Unreleased
 
+### R9 定时锁盈改为现价 1.2R 追踪锁（行为变更，默认关闭）
+
+- R9 目标止损从「保本价 entry ± be_buffer（2bps）」改为**每周期抬到离现价 1.2R 处**
+  （多单挂现价下方 / 空单挂上方），随现价逐周期抬进；R 以原始止损线为基准
+  （`slice.stop` 从不被锁盈规则改写，恒为原始止损）。
+- 「不能松过原始止损线」由 R1「只收紧」裁决天然保证：浮盈 ≤ 0.2R 时 target 落在
+  原始止损外侧，直接被拒。
+- 删除 `ExitParams.r9_be_buffer_bps` 参数；R9/R10 仍默认关闭，需配置 `exit` 段显式开启。
+- 新增单测：`r9_trailing_lock_steps_with_mark`（抬到现价 1.2R）、
+  `r9_never_looser_than_original_stop`（不松过原始止损线）。
+
+### 旧 BTP1 离场规则残留清理（代码 / 报告 / 文档同步）
+
+- 删除报告与配置中已下线规则的死码：保本锁（`btp1_sl_be` / `btp1_be_exit`）、
+  指标离场、Runner、时间止损相关的过期 REASON 文案与校验测试
+  （`be_trigger_r` / `runner_*` / `gravity_*` 等参数已随 v6.0 下线，`extra="ignore"` 丢弃）。
+- `report.py` BTP1 原因表对齐 v6.0 实际产出的 reason 码；
+  `hard_stop_loss` 文案修正为「强平爆仓」。
+- 文档同步：`exit_governor_v6.2_design.md`（R9 方案改为现价 1.2R 追踪锁）、
+  `系统架构与策略运行逻辑文档.md`（离场表与总阀门规则表对齐当前实现）。
+
+### 回测报告清理：删除旧 BTP1 规则残留 + 离场原因中文释义对齐当前逻辑（报告展示）
+
+- 图表报告（`scripts/render_btp1_chart_report.py`）删除「近突破 / 末根破沿」箱体分类：
+  箱体分类仅保留与 Rust BTP1 v6.0 同口径的「严格突破」（kind 编号 1/2/4/5 仅保留兼容历史数据）。
+- 平仓原因 / 规则触发表补齐中文释义并修正过期文案：
+  `btp1_tp` 由「1.5R」修正为「2R（R = 前箱箱沿 → fib500）」；`btp1_sl` 修正为「前箱 fib500 被击穿」；
+  `hard_stop_loss` 修正为「强平爆仓」（回测中即 liquidation，非"统一硬止损规则"）；
+  BTP2 场景标签对齐 rev5.2（二·空衰竭 / 四·多衰竭），删除已下线的保本 / 指标 / Runner / 时间止损条目。
+- 报告纪律写入 `AGENTS.md` §5：报告原因码必须附中文释义且与当前策略逻辑同步。
+
+### BTP1 入场改为贴前箱沿限价单（行为变更）
+
+- 入场价从「runbox 已收盘极值」改为「前箱沿」（多=前箱上沿 / 空=前箱下沿）。
+  旧口径下挂单价随 runbox 极值单向扩张不断外移（追跌/追涨），贴不住箱沿。
+- 入场委托类型从 `trigger`（触发后按市价成交）改为 `limit`（等价格回抽到箱沿成交）。
+- 新增入场挂单维护：同币同向只保留一条 BTP1 入场挂单；箱体换沿或方向反转时先撤旧单；
+  已同向持仓时撤掉残留入场挂单，避免绕过持仓闸门变相加仓。
+- 止损仍为前箱 fib500，止盈仍为 2R。
+- 止盈单改为 **限价**（`algo_tp_limit`：触发后按触发价挂限价单成交）；
+  止损仍为 **市价**（`algo_sl`，`slOrdPx=-1`），保证浮亏单一定离场。
+- BTP1 的 SL/TP 生成迁入 `bot-rust/src/strategy/btp1/exit.rs`；
+  R 的基准明确为「箱沿 → fib500」，与贴价单实际成交价无关。
+
 ### 框架重构 rev6.0（策略层 / 总阀门分层，行为不变）
 
 - 代码按 `docs/strategy/exit_governor_architecture.md` 分层：策略进 `bot-rust/src/strategy/{btp1,btp2}/`，

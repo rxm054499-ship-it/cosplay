@@ -1,6 +1,9 @@
-"""回测可视化报告测试（纯展示层，不依赖 Rust 引擎）。"""
+"""回测可视化报告测试（纯展示层，不依赖 Rust 引擎；K 线取数用桩替换）。"""
 
-from bigbi.backtest import report, runner
+import bigbi.backtest.report as report
+import pytest
+
+from bigbi.backtest import runner
 
 
 def _out() -> dict:
@@ -19,6 +22,7 @@ def _out() -> dict:
         "close_wins": 1,
         "close_losses": 0,
         "win_rate_pct": 100.0,
+        "liquidation_count": 0,
         "skipped_below_min": 0,
         "fees_paid": 0.12,
         "equity_curve": [
@@ -75,29 +79,42 @@ def _payload() -> dict:
     }
 
 
-def test_render_html_contains_curve_orders_and_reasons():
-    html = report.render_html(_out(), _payload())
+def _fake_get_range(account, symbol, start_ms, end_ms, proxy, log):
+    """render_html 内部会拉 K 线；单测用桩返回一小段静态 1m 数据。"""
+    return [
+        {"ts_ms": 1_760_000_000_000 + i * 60_000, "open": 100.0, "high": 101.0,
+         "low": 99.0, "close": 100.0 + (i % 10) * 0.1, "volume": 1.0}
+        for i in range(160)
+    ]
+
+
+@pytest.fixture()
+def chart_html(monkeypatch):
+    monkeypatch.setattr(report, "get_range", _fake_get_range)
+    return report.render_html(
+        _out(), _payload(), config_path="configs/okx_02.json"
+    )
+
+
+def test_render_html_contains_curve_orders_and_reasons(chart_html):
+    html = chart_html
 
     assert "<svg" in html
     assert "权益曲线" in html
     assert "BTC-USDT-SWAP" in html
     assert "委托/成交明细" not in html    # 详细列表已移除
     assert "direction_locked" in html     # 未收录的原因码原样显示
-    assert "止盈档位" in html              # 原因码显示中文说明
-    assert "band_tp_l1" not in html        # 决策表不再显示原始代码
-    assert "加仓档位" not in html          # rung 家族已隐藏
-    assert "解锁第一档" not in html        # unlock 家族已隐藏
-    assert "锁仓对冲" not in html          # hedge 家族已隐藏
-    assert "原因（中文说明）" in html
-    assert "平仓 take_profit" in html     # 图上成交点仍有悬停说明
-    assert "开仓 first_entry" in html
-    assert "决策原因分析" in html
+    assert "<th>平仓原因（中文 / English / code）</th>" in html   # 平仓原因表带中文释义
+    assert "规则（中文 / English / code）" in html                # 规则触发表带中文释义
+    assert "take_profit" in html          # 平仓成交点悬停保留原始 reason 码
+    assert "first_entry" in html
+    assert "平仓原因汇总" in html          # 平仓原因表保留
+    assert "规则触发汇总" in html          # 决策原因表保留
 
 
-def test_render_html_is_self_contained():
-    html = report.render_html(_out(), _payload())
-    assert "http://" not in html
-    assert "https://" not in html
+def test_render_html_is_self_contained(chart_html):
+    assert "http://" not in chart_html
+    assert "https://" not in chart_html
 
 
 def test_sparkline_handles_flat_and_empty_series():
