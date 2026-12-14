@@ -183,6 +183,9 @@ pub struct FillRecord {
     pub price: f64,
     /// 开仓方向：buy → Long，sell → Short。
     pub side: Side,
+    /// v6.3 新增：这笔成交归属的策略（"btp1" / "btp2" / None 表示未知）。
+    #[serde(default)]
+    pub strategy: Option<String>,
 }
 
 /// 阻力带运行态：由 Python journal 持久化，Rust 只读。
@@ -263,8 +266,8 @@ pub struct StateSnapshot {
     /// BTP1 运行态（Python 持久化）：只保存上次平仓时刻，用于平仓后对齐到下一个 5 分钟整点。
     #[serde(default)]
     pub btp1_state: HashMap<String, Btp1RuntimeState>,
-    /// 各 source 历史统计（Python 累计后塞进来；Rust 只读用于 KellySizer）。
-    /// key = "btp1" / "btp2" / "btp1+btp2" 等联合标识
+    /// 各 source 历史统计（Python 启动脚本统计后塞进来；Rust 只读用于信号层凯利增幅）。
+    /// key = "btp1" / "btp2" / "band"
     /// value = (win_rate, payoff_ratio, sample_count)
     #[serde(default)]
     pub source_stats: HashMap<String, (f64, f64, i64)>,
@@ -331,156 +334,85 @@ pub struct SymbolStrategy {
     /// 与 btp1 不互斥（同一币种可同时启用 BTP1 + BTP2）。
     #[serde(default)]
     pub btp2: Option<Btp2Params>,
+    /// 止盈止损总阀门参数；None = 用默认值（与 `schema.py::ExitConfig` 一致）。
+    #[serde(default)]
+    pub exit: Option<ExitParams>,
 }
 
-/// BTP1 1m 箱体突破剥头皮参数。
+/// 止盈止损总阀门参数（每个 coin_group 一份）。
 ///
-/// 时间箱固定按 5 分钟整点对齐：箱体 = 5 根 1m，突破只认收盘价，
-/// 下一根开盘限价入场，止损放在突破 K 线另一端，止盈 = 1.5R。
+/// v6.1 仅保留 R8 孤儿清理；
+/// v6.2 新增 R9 定时保本锁（持仓满 N 分钟且浮盈，把止损抬到 entry ± buffer）；
+/// v6.3 新增 R10 跨 slice 事件驱动半锁盈（同方向新入场触发老 slice 锁一半当前浮盈）。
+///
+/// schema.py::ExitConfig 是唯一默认来源。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct ExitParams {
+    /// 总阀门总开关；false = 完全不动策略的止损（当前仅影响孤儿清理）。
+    #[serde(default)]
+    pub enabled: bool,
+
+    // ===== v6.2 R9：定时保本锁 =====
+    #[serde(default)]
+    pub r9_lock_enabled: bool,
+    /// 定时检查间隔（毫秒）；默认 3min。
+    #[serde(default)]
+    pub r9_lock_interval_ms: i64,
+    /// 最低浮盈 bps，>0 才抬；0 = 刚盈利就抬。
+    #[serde(default)]
+    pub r9_profit_min_bps: f64,
+    /// 保本锁的 buffer（bps），防止手续费/滑点；默认 2.0。
+    #[serde(default)]
+    pub r9_be_buffer_bps: f64,
+
+    // ===== v6.3 R10：跨 slice 事件驱动半锁盈 =====
+    #[serde(default)]
+    pub r10_enabled: bool,
+    /// 老 slice 浮盈 ≥ 多少倍初始 R 才触发事件锁盈；默认 0.5。
+    #[serde(default)]
+    pub r10_event_min_r: f64,
+    /// 新入场成交的识别窗口（毫秒）；默认 5000。
+    #[serde(default)]
+    pub r10_new_entry_window_ms: i64,
+}
+
+impl Default for ExitParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            // v6.2 R9：默认关闭（等回测标定后开启）
+            r9_lock_enabled: false,
+            r9_lock_interval_ms: 3 * 60_000,
+            r9_profit_min_bps: 0.0,
+            r9_be_buffer_bps: 2.0,
+            // v6.3 R10：默认关闭
+            r10_enabled: false,
+            r10_event_min_r: 0.5,
+            r10_new_entry_window_ms: 5_000,
+        }
+    }
+}
+
+/// BTP1 v6.0：前箱 fib618/382 位置约束 + 当前 runbox 严格突破。
+///
+/// 时间箱固定 5 分钟整点对齐；箱体 = 5 根已收盘 1m K 线；runbox = 当前未走完块；
+/// 入场价 = runbox 沿（贴价挂限价）；止损 = 前箱 fib500；止盈 = 2R。
+/// 无任何离场参数（全部交给 Exit Governor）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Btp1Params {
     pub enabled: bool,
-    /// 箱体根数（5 根 1m = 一个 5 分钟块）。
-    pub box_bars: usize,
-    /// 箱体后最多监控的根数（5 根；用完即把监控块当作下一箱体）。
-    pub monitor_bars: usize,
-    /// 止盈盈亏比倍数（默认 1.5）。
+    /// 止盈盈亏比倍数（固定 2.0；v6.0 不做 1.5R）。
     pub rr: f64,
-    /// 单笔保证金占可用权益比例（默认 0.30）。
+    /// 单笔保证金占可用权益比例（>0 时优先；与 fixed_margin_usdt 二选一）。
     pub margin_frac: f64,
     /// 固定单笔保证金（USDT）；>0 时优先于 margin_frac（0 = 关闭）。
     pub fixed_margin_usdt: f64,
-    /// 自适应杠杆下限（低于它不入场）。
+    /// 固定杠杆；>1 时直接用。
+    pub leverage: f64,
+    /// 自适应杠杆下限（固定杠杆 ≤ 1 时生效）。
     pub leverage_min: f64,
-    /// 自适应杠杆上限。
+    /// 自适应杠杆上限（固定杠杆 ≤ 1 时生效）。
     pub leverage_max: f64,
-    /// 止损之外预留的缓冲（价格比例，覆盖手续费/资金费/标记价偏差）。
-    pub buffer_pct: f64,
-    /// 限价入场相对现价的让步（bps，正数=更优价格）。
-    pub entry_offset_bps: f64,
-    /// 入场限价单存活时间（毫秒）；超时撤单，等下一个 5 分钟块。
-    pub entry_ttl_ms: i64,
-    /// 账户总保证金上限占可用权益比例。
-    pub max_gross_margin_frac: f64,
-    /// 箱体高度占现价的最小比例；低于该值视为无效箱体（0 = 仅排除高度为 0）。
-    pub min_box_pct: f64,
-    /// 浮盈达到多少 R 后把止损移到保本价（<=0 表示关闭）。
-    pub be_trigger_r: f64,
-    /// 保本止损相对入场价的缓冲（bps，覆盖双边手续费/滑点）。
-    pub be_buffer_bps: f64,
-    /// 近突破容差（bps）：收盘距箱体沿该范围内、且前序 K 线极值也接近时算突破（0 = 关闭）。
-    pub near_breakout_bps: f64,
-    /// 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
-    pub near_min_body_frac: f64,
-    /// 箱体趋势最小涨跌幅（百分数，0.05 = 0.05%）：本箱收盘相对上一箱收盘不足该值不判趋势。
-    pub box_trend_min_pct: f64,
-    /// 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
-    /// 在监控块最后一根预挂沿价限价单，最后一根触碰即成交。
-    pub touch_entry_enabled: bool,
-    /// 两触入场的最小触碰次数（≥2）。
-    pub touch_min_count: usize,
-    /// R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
-    pub r_mode: String,
-    /// 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 = 关闭）。
-    pub min_tp_bps: f64,
-    /// 是否启用弱突破的斐波那契回撤入场。
-    pub fib_enabled: bool,
-    /// 斐波那契回撤比例（0–1，常用 0.382 / 0.5 / 0.618）。
-    pub fib_ratio: f64,
-    /// 指标极值离场（RSI/KDJ 共振 + 浮盈）。
-    pub indicator_exit_enabled: bool,
-    /// 三条 RSI（Wilder）周期：6 / 12 / 24。
-    pub rsi_periods: Vec<usize>,
-    /// 至少 N 条 RSI 同时进入极值区，才与 KDJ 共振。
-    pub rsi_extreme_min_count: usize,
-    pub rsi_overbought: f64,
-    pub rsi_oversold: f64,
-    pub kdj_n: usize,
-    pub kdj_k_smooth: usize,
-    pub kdj_d_smooth: usize,
-    pub kdj_warmup_bars: usize,
-    pub kdj_over: f64,
-    pub kdj_under: f64,
-    pub indicator_exit_offset_bps: f64,
-    pub indicator_exit_cancel_bars: usize,
-    /// RSI 尖峰形态 / 价格-RSI 背离离场。
-    pub rsi_pattern_enabled: bool,
-    pub rsi_spike_lookback: usize,
-    pub rsi_spike_min_delta: f64,
-    pub rsi_pattern_n: usize,
-    pub rsi_pattern_min_reversals: usize,
-    pub div_lookback: usize,
-    pub div_min_price_bps: f64,
-    pub div_min_rsi_delta: f64,
-    pub div_confirm_bars: usize,
-    pub div_min_profit_bps: f64,
-    pub div_cancel_bars: usize,
-    pub div_exit_offset_bps: f64,
-    /// 转折点提前离场：收盘回到上一箱体内部 + 放量 + 相对前两箱体创新极值。
-    pub reversal_exit_enabled: bool,
-    pub reversal_fib_levels: Vec<f64>,
-    pub reversal_fib_tol: f64,
-    pub reversal_vol_mult: f64,
-    pub reversal_lookback_boxes: usize,
-    pub reversal_min_profit_bps: f64,
-    pub reversal_exit_offset_bps: f64,
-    pub reversal_confirm_bars: usize,
-    /// 盈利暴增后转为动态止盈（Runner）。
-    pub runner_enabled: bool,
-    pub runner_trigger_r: f64,
-    pub runner_trigger_bars: usize,
-    pub runner_trigger_roe_pct: f64,
-    pub runner_stall_tol_pct: f64,
-    /// 突破进行时预测入场。
-    pub pred_entry_enabled: bool,
-    pub pred_min_progress: f64,
-    pub pred_min_break_bps: f64,
-    pub pred_min_move_bps: f64,
-    pub pred_high_frac: f64,
-    pub pred_max_sample_age_ms: i64,
-    pub pred_entry_ttl_ms: i64,
-    /// 整点重力节点与同向放大仓位。
-    pub gravity_enabled: bool,
-    pub gravity_nodes_min: Vec<usize>,
-    pub gravity_boost_mult: f64,
-    pub gravity_boost_min_ratio: f64,
-    /// 1 秒级限价挂撤（开仓/提前离场）。
-    pub entry_quote_enabled: bool,
-    pub entry_quote_interval_ms: i64,
-    pub entry_quote_until_bar_close: bool,
-    pub entry_max_replaces_per_bar: usize,
-    pub entry_quote_offset_bps: f64,
-    pub entry_partial_fill_accept: bool,
-    pub exit_quote_enabled: bool,
-    pub exit_quote_interval_ms: i64,
-    pub exit_quote_offset_bps: f64,
-    /// 入场后第 N 根 1m 开盘时间止损；Runner 用独立上限。
-    pub time_stop_enabled: bool,
-    pub time_stop_bars: usize,
-    pub time_stop_runner_bars: usize,
-    pub time_stop_exit_offset_bps: f64,
-    /// 量能 V 型 + 量价同时衰竭离场。
-    pub vol_shape_exit_enabled: bool,
-    pub vol_peak_ratio: f64,
-    pub vol_valley_ratio: f64,
-    pub vol_shape_max_bars: usize,
-    pub vol_shape_confirm_bars: usize,
-    /// 严格突破必须越过箱体沿的最小 bps（0 = 关闭）。
-    pub min_breakout_bps: f64,
-    /// 信号在线胜率 + 叠加 + 分数凯莉仓位。
-    pub signal_sizing_enabled: bool,
-    pub signal_min_samples: u32,
-    pub signal_prior_alpha: f64,
-    pub signal_prior_beta: f64,
-    pub signal_stat_window: usize,
-    pub stack_corr_lambda: f64,
-    pub kelly_fraction: f64,
-    pub kelly_min_mult: f64,
-    pub kelly_max_mult: f64,
-    pub kelly_min_p_eff: f64,
-    pub failed_box_threshold: usize,
-    /// 同向叠加：一个持仓最多容纳的入场笔数（含首笔）；1 = 持仓期间不再开新仓。
-    pub max_stack_entries: usize,
 }
 
 /// BTP2 斐波那契箱体趋势入场参数。
@@ -727,109 +659,12 @@ pub mod tests_support {
     pub fn btp1_params() -> Btp1Params {
         Btp1Params {
             enabled: true,
-            box_bars: 5,
-            monitor_bars: 5,
-            rr: 1.5,
-            margin_frac: 0.30,
-            fixed_margin_usdt: 0.0,
-            leverage_min: 50.0,
-            leverage_max: 100.0,
-            buffer_pct: 0.001,
-            entry_offset_bps: 1.0,
-            entry_ttl_ms: 60_000,
-            max_gross_margin_frac: 1.0,
-            min_box_pct: 0.0,
-            be_trigger_r: 1.2,
-            be_buffer_bps: 12.0,
-            near_breakout_bps: 2.0,
-            near_min_body_frac: 0.5,
-            box_trend_min_pct: 0.05,
-            touch_entry_enabled: true,
-            touch_min_count: 2,
-            r_mode: "entry_stop".into(),
-            min_tp_bps: 14.0,
-            fib_enabled: false,
-            fib_ratio: 0.5,
-            indicator_exit_enabled: false,
-            rsi_periods: vec![6, 12, 24],
-            rsi_extreme_min_count: 2,
-            rsi_overbought: 70.0,
-            rsi_oversold: 30.0,
-            kdj_n: 9,
-            kdj_k_smooth: 3,
-            kdj_d_smooth: 3,
-            kdj_warmup_bars: 60,
-            kdj_over: 80.0,
-            kdj_under: 20.0,
-            indicator_exit_offset_bps: 1.0,
-            indicator_exit_cancel_bars: 2,
-            rsi_pattern_enabled: false,
-            rsi_spike_lookback: 8,
-            rsi_spike_min_delta: 6.0,
-            rsi_pattern_n: 3,
-            rsi_pattern_min_reversals: 2,
-            div_lookback: 8,
-            div_min_price_bps: 5.0,
-            div_min_rsi_delta: 3.0,
-            div_confirm_bars: 1,
-            div_min_profit_bps: 18.0,
-            div_cancel_bars: 2,
-            div_exit_offset_bps: 1.0,
-            runner_enabled: false,
-            runner_trigger_r: 1.0,
-            runner_trigger_bars: 3,
-            runner_trigger_roe_pct: 30.0,
-            runner_stall_tol_pct: 0.0,
-            pred_entry_enabled: false,
-            pred_min_progress: 0.80,
-            pred_min_break_bps: 2.0,
-            pred_min_move_bps: 10.0,
-            pred_high_frac: 0.20,
-            pred_max_sample_age_ms: 3000,
-            pred_entry_ttl_ms: 5000,
-            gravity_enabled: false,
-            gravity_nodes_min: vec![0, 30, 45],
-            gravity_boost_mult: 1.5,
-            gravity_boost_min_ratio: 1.2,
-            entry_quote_enabled: false,
-            entry_quote_interval_ms: 1000,
-            entry_quote_until_bar_close: true,
-            entry_max_replaces_per_bar: 60,
-            entry_quote_offset_bps: 1.0,
-            entry_partial_fill_accept: true,
-            exit_quote_enabled: false,
-            exit_quote_interval_ms: 1000,
-            exit_quote_offset_bps: 1.0,
-            time_stop_enabled: false,
-            time_stop_bars: 8,
-            time_stop_runner_bars: 26,
-            time_stop_exit_offset_bps: 1.0,
-            vol_shape_exit_enabled: false,
-            vol_peak_ratio: 1.2,
-            vol_valley_ratio: 0.8,
-            vol_shape_max_bars: 6,
-            vol_shape_confirm_bars: 2,
-            min_breakout_bps: 0.0,
-            signal_sizing_enabled: false,
-            signal_min_samples: 20,
-            signal_prior_alpha: 1.0,
-            signal_prior_beta: 1.0,
-            signal_stat_window: 0,
-            stack_corr_lambda: 0.8,
-            kelly_fraction: 0.25,
-            kelly_min_mult: 0.0,
-            kelly_max_mult: 2.0,
-            kelly_min_p_eff: 0.45,
-            failed_box_threshold: 3,
-            reversal_exit_enabled: true,
-            reversal_fib_levels: vec![0.382, 0.5, 0.618],
-            reversal_fib_tol: 0.06,
-            reversal_vol_mult: 1.2,
-            reversal_lookback_boxes: 2,
-            reversal_min_profit_bps: -10_000.0,
-            reversal_exit_offset_bps: 1.0,
-            reversal_confirm_bars: 1,
-            max_stack_entries: 1,
+            rr: 2.0,
+            margin_frac: 0.0,
+            fixed_margin_usdt: 100.0,
+            leverage: 100.0,
+            leverage_min: 1.0,
+            leverage_max: 125.0,
         }
     }
 

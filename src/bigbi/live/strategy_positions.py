@@ -99,6 +99,13 @@ class StrategyPositionStore:
     @staticmethod
     def strategy_of(row: dict[str, Any]) -> str | None:
         cl_ord_id = str(row.get("clOrdId") or "")
+        # 总阀门出场：reason = exit_<tag>_<strategy> → clOrdId = bigbiexit<tag><strategy>。
+        if cl_ord_id.startswith("bigbiexit"):
+            tail = cl_ord_id[len("bigbiexit") :]
+            for name in ("btp2", "btp1", "band"):
+                if tail.endswith(name):
+                    return name
+            return None
         for prefix, name in _PREFIXES:
             if cl_ord_id.startswith(prefix):
                 return name

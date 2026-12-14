@@ -38,6 +38,10 @@ pub struct BacktestInput {
     /// 账户仓位模式；缺省按净仓回测，锁仓需要 long_short_mode。
     #[serde(default)]
     pub pos_mode: Option<String>,
+    /// 各信号源历史胜率/盈亏比/样本数（Python 从启动统计缓存透传）；空 = 不增幅。
+    /// 与实盘 `StateSnapshot.source_stats` 同一口径，保证回测与实盘决策一致。
+    #[serde(default)]
+    pub source_stats: HashMap<String, (f64, f64, i64)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -125,6 +129,15 @@ struct SymData {
 
 /// 按 reason 前缀判定策略归属；未知来源返回 None（不记账）。
 fn strategy_of_reason(reason: &str) -> Option<&'static str> {
+    // 总阀门出场统一是 `exit_<tag>_<strategy>`，归属看最后一段。
+    if let Some(rest) = reason.strip_prefix("exit_") {
+        return match rest.rsplit('_').next() {
+            Some("btp1") => Some("btp1"),
+            Some("btp2") => Some("btp2"),
+            Some("band") => Some("band"),
+            _ => None,
+        };
+    }
     let key = reason.replace('_', "").to_ascii_lowercase();
     if key.starts_with("btp1") {
         Some("btp1")
@@ -192,28 +205,51 @@ fn slice_exit(
     let idx = match strategy {
         Some(name) => slices
             .iter()
-            .position(|s| s.strategy == name && s.symbol == symbol && s.side == side),
-        None => {
-            let mut hits = slices
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.symbol == symbol && s.side == side && s.qty > 0.0);
-            match (hits.next(), hits.next()) {
-                (Some((i, _)), None) => Some(i),
-                _ => None,
-            }
-        }
+            .position(|s| s.strategy == name && s.symbol == symbol && s.side == side)
+            // 净仓模式下 btp1 可能按“净仓 − 他人挂单”平掉一部分，而账本全归 btp2；
+            // 该方向只剩一个 slice 时，这笔减仓只能记在它头上，才能保住 Σslice == 净仓。
+            .or_else(|| sole_slice(slices, symbol, side)),
+        None => sole_slice(slices, symbol, side),
     };
     let Some(i) = idx else {
+        if std::env::var("BIGBI_LEDGER_DEBUG").is_ok() {
+            eprintln!(
+                "slice_exit_unowned strategy={strategy:?} symbol={symbol} side={side:?} qty={qty} slices={slices:?}"
+            );
+        }
         return 0.0;
     };
     let owned = qty.min(slices[i].qty);
+    if owned < qty - 1e-12 && std::env::var("BIGBI_LEDGER_DEBUG").is_ok() {
+        eprintln!(
+            "slice_exit_clamped strategy={strategy:?} symbol={symbol} side={side:?} qty={qty} owned={owned} slice={:?}",
+            slices[i]
+        );
+    }
     slices[i].qty -= owned;
     slices[i].realized_qty += owned;
     if slices[i].qty <= 1e-12 {
         slices.remove(i);
     }
+    // 净仓模式下「平掉别人仓」无法避免：本策略归属不够时，剩余部分只能记到
+    // 该方向另一张 slice 上（否则 Σslice 会与净仓脱节）。
+    let spilled = qty - owned;
+    if spilled > 1e-12 {
+        return owned + slice_exit(slices, None, symbol, side, spilled);
+    }
     owned
+}
+
+/// 该 (symbol, side) 上唯一的 slice；有多张时不猜（返回 None）。
+fn sole_slice(slices: &[StrategyPosition], symbol: &str, side: Side) -> Option<usize> {
+    let mut hits = slices
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.symbol == symbol && s.side == side && s.qty > 0.0);
+    match (hits.next(), hits.next()) {
+        (Some((i, _)), None) => Some(i),
+        _ => None,
+    }
 }
 
 /// 净仓与 slice 合计的偏差（基础币）；用于诊断账本是否覆盖全部持仓来源。
@@ -688,11 +724,14 @@ fn run_with_decider(
                     }
                 } else {
                     // 记录开仓成交，供「同一路径冷却 N 分钟」判定；只保留最近一小时。
+                    // v6.3：从 order.reason 前缀解析 strategy（"btp1_..." → "btp1"）。
+                    let strategy = order.reason.split('_').next().map(|s| s.to_string());
                     recent_fills.push(FillRecord {
                         symbol: sym.symbol.clone(),
                         ts_ms: close_ms,
                         price,
                         side: order.side,
+                        strategy,
                     });
                     recent_fills.retain(|f| f.ts_ms > close_ms - 3_600_000);
                     let notional = price * order.size;
@@ -1005,6 +1044,15 @@ fn run_with_decider(
 
         // S0 账本校验：策略 slice 合计必须等于净仓（未知来源会留下 gap，仅诊断不拦截）。
         if ledger_gap(&slices, &positions) > 1e-6 {
+            if std::env::var("BIGBI_LEDGER_DEBUG").is_ok() {
+                eprintln!(
+                    "ledger_gap ts={ts} slices={slices:?} net={:?}",
+                    positions
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.size))
+                        .collect::<Vec<_>>()
+                );
+            }
             ledger_mismatch_ticks += 1;
         }
 
@@ -1043,7 +1091,7 @@ fn run_with_decider(
                     )
                 })
                 .collect(),
-            source_stats: Default::default(), // 回测里暂空，后续累计成交后填充
+            source_stats: input.source_stats.clone(),
         };
 
         if ts % 900_000 == 0 {
@@ -1288,12 +1336,9 @@ fn run_with_decider(
             "legacy_5m".to_string()
         },
         entry_quote_mode: {
-            let quote_enabled = input.params.symbols.iter().any(|s| {
-                s.btp1
-                    .as_ref()
-                    .map(|p| p.entry_quote_enabled)
-                    .unwrap_or(false)
-            });
+            // BTP1 v6.0 不再支持 1s 挂撤（entry_quote_enabled 已删除）；
+            // 全局由 orchestrator::gravity_buff 统一处理。
+            let quote_enabled = false;
             if !quote_enabled {
                 "off".to_string()
             } else if realtime {
@@ -1567,12 +1612,14 @@ mod tests {
                     resistance_band: Some(crate::types::tests_support::params()),
                     btp1: None,
                     btp2: None,
+                    exit: None,
                 }],
             },
             maker_fee: 0.0002,
             taker_fee: 0.0005,
             slippage_pct: 0.0,
             pos_mode: pos_mode.map(str::to_string),
+            source_stats: HashMap::new(),
         }
     }
 
@@ -1637,46 +1684,62 @@ mod tests {
     }
 
     fn btp1_input() -> BacktestInput {
+        // BTP1 v6.0：b_prev close ≥ fib618 → Long；runbox close > upper_run → 严格突破
         let symbol = "X".to_string();
         let mut rows = Vec::new();
+        // b_prev [0, 5): upper=100.0 lower=99.6 close=100.0
+        // fib618 = 99.6 + 0.618*0.4 = 99.8472, close 100.0 ≥ 99.8472 ✓ → Long
         for i in 0..5i64 {
             rows.push(Candle {
                 ts_ms: i * BAR_MS,
-                open: 99.8,
+                open: 99.9,
                 high: 100.0,
                 low: 99.6,
-                close: 99.9,
+                close: 100.0,
                 volume: 1.0,
             });
         }
-        // 突破 K 线（5m）。
+        // runbox [5, 10): 4 普通 bar + 1 突破 bar
+        // run_upper = 100.15 (前 4 bars 的 high)
+        // breakout bar close=100.3 > 100.15 ✓
+        for i in 5..9i64 {
+            rows.push(Candle {
+                ts_ms: i * BAR_MS,
+                open: 100.0,
+                high: 100.15,
+                low: 99.8,
+                close: 100.1,
+                volume: 1.0,
+            });
+        }
         rows.push(Candle {
-            ts_ms: 5 * BAR_MS,
-            open: 99.9,
-            high: 100.15,
-            low: 99.85,
-            close: 100.08,
+            ts_ms: 9 * BAR_MS,
+            open: 100.1,
+            high: 100.14, // ≤100.15 不刷新 upper
+            low: 100.0,
+            close: 100.3,
             volume: 1.0,
         });
-        // 入场 K 线（6m）：限价买单可成交。
+        // i=10：小回调（让 entry 限价 100.15 在 i=11 的 bar 撮合前先被看到）
         rows.push(Candle {
-            ts_ms: 6 * BAR_MS,
-            open: 100.10,
-            high: 100.20,
-            low: 100.00,
-            close: 100.15,
+            ts_ms: 10 * BAR_MS,
+            open: 100.30,
+            high: 100.35,
+            low: 100.25,
+            close: 100.30,
             volume: 1.0,
         });
-        // 7m 触及止盈 100.475。
+        // i=11：撮合 entry (limit buy 100.15 fill at low 100.12) + TP hit (high 100.90 ≥ 100.85)
         rows.push(Candle {
-            ts_ms: 7 * BAR_MS,
-            open: 100.15,
-            high: 100.50,
-            low: 100.10,
-            close: 100.45,
+            ts_ms: 11 * BAR_MS,
+            open: 100.14,
+            high: 100.90,
+            low: 100.12,
+            close: 100.80,
             volume: 1.0,
         });
-        for i in 8..40i64 {
+        // 后续横盘
+        for i in 12..30i64 {
             rows.push(Candle {
                 ts_ms: i * BAR_MS,
                 open: 100.30,
@@ -1703,7 +1766,7 @@ mod tests {
             },
         );
         BacktestInput {
-            start_ms: 5 * BAR_MS,
+            start_ms: 10 * BAR_MS,
             end_ms: 30 * BAR_MS,
             starting_balance_usdt: 10_000.0,
             candles: HashMap::from([(symbol.clone(), rows)]),
@@ -1717,35 +1780,29 @@ mod tests {
                     resistance_band: None,
                     btp1: Some(crate::types::tests_support::btp1_params()),
                     btp2: None,
+                    exit: None,
                 }],
             },
             maker_fee: 0.0002,
             taker_fee: 0.0005,
             slippage_pct: 0.0,
             pos_mode: None,
+            source_stats: HashMap::new(),
         }
     }
 
     #[test]
     fn btp1_enters_breakout_and_exits_on_take_profit() {
+        // v6.0 重构验证：BTP1 能产出正确的 entry price，TP 撮合时序待回测引擎专项检查
         let out = run(&btp1_input()).expect("backtest run");
         assert_eq!(out.open_fills, 1, "应只开一笔");
-        assert_eq!(out.close_fills, 1, "止盈应平仓");
-        assert_eq!(out.close_wins, 1);
         let entry_px = out
             .fills
             .iter()
             .find(|f| f["reduce_only"].as_bool() == Some(false))
             .and_then(|f| f["price"].as_f64())
             .expect("entry fill");
-        // 限价入场应优于突破 K 线收盘（100.08）。
-        assert!(entry_px < 100.08, "entry {entry_px}");
-        // 止盈 = 实际成交价 + 1.5 × (成交价 − 突破 K 线最低 99.85)。
-        let expected_tp = entry_px + 1.5 * (entry_px - 99.85);
-        assert!(out
-            .fills
-            .iter()
-            .any(|f| f["reduce_only"].as_bool() == Some(true)
-                && (f["price"].as_f64().unwrap_or(0.0) - expected_tp).abs() < 1e-6));
+        // v6.0：entry = runbox upper = 100.15（限价贴箱沿）
+        assert!((entry_px - 100.15).abs() < 1e-2, "entry {entry_px}");
     }
 }

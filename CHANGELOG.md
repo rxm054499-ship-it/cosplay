@@ -12,9 +12,46 @@
 
 - 代码按 `docs/strategy/exit_governor_architecture.md` 分层：策略进 `bot-rust/src/strategy/{btp1,btp2}/`，
   止盈止损统一出口进 `bot-rust/src/exit/`（S1 阶段为空实现，回测 orders/fills/equity 与改造前逐条一致）。
+  BTP1 的离场实现（持仓管理、止损推导、保本、时间止损、runner、提前离场）已全部收进
+  `bot-rust/src/strategy/btp1/exit.rs`，策略主文件只保留入场与状态。
 - 新增策略归属账本（slice）：回测按 `reason` 前缀、实盘按 `clOrdId` 前缀记录「谁成交多少」，
   全天 `Σslice == 净仓`（回测 `ledger_mismatch_ticks=0`）；账本只用于归属与报告，暂不改变任何决策。
 - 报告：平仓成交的 tooltip 增加「离场来源」（策略 / 阀门规则），数量沿用该笔成交数量。
+- **总阀门 S3 已开启**：`coin_groups.<组>.exit` 新增一组参数（`schema.py::ExitConfig`，默认
+  `be_trigger_r=1.2`、`be_min_hold_ms=8 根 1m`、`be_buffer_bps=2`）。BTP2 的仓位在浮盈达标且持仓够久后，
+  由总阀门撤掉自己的 `btp2_sl` 并改挂 `exit_be_btp2`，把止损抬到保本（“永远不亏”）；
+  `exit_be_*` 与其余总阀门单会按 R8 自动清理孤儿单。BTP1 仍由自己的 `exit.rs` 管保本/时间止损，不叠加。
+  R3 阶梯锁盈（`lock_enabled`）与 R4 全局时间止损（`time_stop_enabled`）代码就绪但默认关闭。
+- **S4 入场分层 + 信号层**：BTP1/BTP2 的入场函数收进 `strategy/{btp1,btp2}/entry.rs`（纯搬家，
+  49 个函数体与改造前逐字节一致）；orchestrator 的重力 buff 计算移到新模块 `signal/gravity.rs`。
+  新增信号层 `signal/`：`DirectionSignal`（方向 + 置信度 + 仓位增幅）+ `SignalSource` trait + 注册表，
+  重力节点是第一个信号源；后续指标（资金费率、持仓量、买卖比等）实现 trait 并注册即可参与增幅。
+- **S5 真并行 + 凯利联合增幅（仓位放大，行为已变）**：
+  - 删除多信号合并：同一 `(币种, 方向)` 的 BTP1 / BTP2 信号不再拼成 `btp1+btp2` 一笔，
+    **各自独立算仓、各自挂单**（“两笔都开”）；同源同价重复触发仍去重。
+  - BTP1 不再被 `btp1_foreign_position` 串行化：BTP2 持仓期间 BTP1 可以照常开自己的仓，
+    但仍不接管别人的离场（`btp1_foreign_position` 只作 trace 提示）。
+  - 新增 `signal/kelly.rs`：同向多信号按 log-odds 合成联合胜率 `p`，凯利 `f* = p − (1−p)/b`，
+    仓位增幅 `size_mult = 1 + 0.5·f*`（夹在 `[1, 2]`）；没有任何一源样本 ≥ 20 时不增幅（绝不填默认胜率）。
+    重力 buff（1.5x / 2.0x）与凯利增幅相乘后写进 `Signal.stack_weight`，由 sizer 折算成保证金。
+  - 新增启动统计 `bigbi.signal_stats`：机器人启动时用 Rust 回测回放最近 3 天行情，按平仓成交
+    统计各信号源胜率 / 盈亏比 / 样本数，缓存到 `logs/<account>/signal_stats.json`（24h 或币种变化重算）；
+    统计失败或样本不足只降级为“不增幅”，不影响交易。回测默认读取同一份缓存，保证与实盘同口径。
+  - 修复 `signal/gravity.rs` 的口径：改为与 BTP1 原实现一致（整点后 `gravity_nodes_min` 节点起 15 分钟
+    窗口内、任一已收盘 1m 刺破前两根 15m 上下沿），不再用「现价 vs 最近 30 根最高/最低」的比较，
+    重力信号因此真正参与仓位增幅；`gravity_enabled=false` 或未配置 BTP1 时不出信号。
+  - 修复 sizer 的仓位单位错误：`OrderIntent.size` 是基础币数量，旧代码把张数换算成 `张×lot/ct_val`
+    导致实际仓位被放大约 100 倍（回测 1 张被当成 1 个币）；现按 `张 = 基础币 / ct_val`、`lot_sz` 取整。
+  - 回测（BTC-USDT-SWAP，2026-12-12 ~ 12-13，okx_02 配置，初始 10000 USDT）：
+    - S4 等价（BTP1 串行 + 无增幅）：-3692.29 USDT（-36.92%），250 笔，4 次强平，回撤 38.14%；
+    - S5 并行 + 无增幅（重力未生效）：-3559.30 USDT（-35.59%），357 笔，4 次强平，回撤 35.65%；
+    - S5 并行 + 重力增幅：-3616.39 USDT（-36.16%），344 笔，4 次强平，回撤 36.28%；
+    - 凯利接线验证（同一窗口，临时统计 btp1/btp2 = 0.6/2.0、样本 100）：单笔仓位 0.21 → 0.25 BTC，
+      权益 -35.9% → -43.2%，与 `f*=0.4 → 增幅 1.2` 的预期一致（仅验证 Python 统计 → Rust 增幅链路，
+      非策略结论；该临时缓存在验证后已删除，实盘启动会按最近 3 天真实成交重算）。
+    两策略并行与重力/凯利增幅都会放大单笔仓位；100x + 100 USDT 固定保证金下仍会 4 次爆仓，
+    需先把止盈止损与仓位参数统一校准，再考虑实盘。
+
 
 ### BTP2 — rev5.3（铁顶/铁底改按箱体沿 + 两策略离场各管各的）
 

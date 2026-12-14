@@ -1,10 +1,8 @@
-//! 仓位计算器：凯利公式 / 固定比例 → Signal → OrderIntent。
+//! 仓位计算器：Signal → OrderIntent。
 //!
-//! 设计：PositionSizer 是 trait，可插不同策略：
-//! - KellySizer：贝叶斯独立联合胜率 → 凯利 f*
-//! - FixedFracSizer：固定保证金比例（兜底）
+//! 凯利联合胜率只在信号层做「仓位增幅」（见 `signal/kelly.rs`，写进 `Signal.stack_weight`），
+//! 本模块只负责把增幅后的保证金换算成张数与杠杆，不再重复实现凯利公式。
 
-use crate::signal_aggregator::AggregatedSignals;
 use crate::types::{InstrumentSpec, OrderIntent, Signal, StateSnapshot};
 
 pub trait PositionSizer {
@@ -56,152 +54,19 @@ impl PositionSizer for FixedFracSizer {
         snapshot: &StateSnapshot,
         spec: &InstrumentSpec,
     ) -> Option<SizedIntent> {
-        let available = snapshot.available_usdt.unwrap_or(snapshot.balance_usdt);
-        let margin = if self.fixed_margin_usdt > 0.0 {
+        let available = snapshot.available_usdt.unwrap_or(snapshot.balance_usdt).max(0.0);
+        let base = if self.fixed_margin_usdt > 0.0 {
             self.fixed_margin_usdt
         } else {
             available * self.margin_frac
         };
-        self._make(signal, snapshot, spec, margin)
-    }
-}
-
-// 凯利公式核心
-fn kelly_f(p: f64, b: f64, fraction: f64, cap: f64) -> f64 {
-    let p = p.clamp(0.0, 1.0);
-    let b = b.max(1.0);
-    let q = 1.0 - p;
-    let f_star = (p * b - q) / b;
-    if f_star <= 0.0 {
-        return 0.0;
-    }
-    (f_star * fraction).min(cap)
-}
-
-/// 贝叶斯独立联合胜率：p_joint = p₁×p₂ / (p₁×p₂ + (1−p₁)(1−p₂))
-///
-/// 推广到 n 个独立信号：把 p_list 里的 p 全部代入。
-pub fn bayes_joint_win_rate(ps: &[f64]) -> f64 {
-    if ps.is_empty() {
-        return 0.0;
-    }
-    let num: f64 = ps.iter().product();
-    let den: f64 = ps.iter().map(|p| 1.0 - p).product();
-    if num + den <= 0.0 {
-        return 0.0;
-    }
-    num / (num + den)
-}
-
-/// 凯利公式仓位计算器（贝叶斯联合）。
-#[derive(Debug, Clone)]
-pub struct KellySizer {
-    /// 各 source 单独胜率（source → win_rate）。
-    pub win_rates: std::collections::HashMap<String, f64>,
-    /// 各 source 单独盈亏比。
-    pub payoff_ratios: std::collections::HashMap<String, f64>,
-    /// 默认值（某个 source 没有历史统计时用）。
-    pub default_win_rate: f64,
-    pub default_payoff_ratio: f64,
-    /// 凯利系数乘数（默认 0.5 半凯利）。
-    pub fraction: f64,
-    /// 凯利上限（单笔保证金占权益的上限，默认 0.05 = 5%）。
-    pub cap: f64,
-    pub leverage_min: f64,
-    pub leverage_max: f64,
-}
-
-impl Default for KellySizer {
-    fn default() -> Self {
-        let mut wr = std::collections::HashMap::new();
-        wr.insert("btp1".into(), 0.48);
-        wr.insert("btp2".into(), 0.52);
-        wr.insert("resistance".into(), 0.50);
-
-        let mut pr = std::collections::HashMap::new();
-        pr.insert("btp1".into(), 1.8);
-        pr.insert("btp2".into(), 2.2);
-        pr.insert("resistance".into(), 2.0);
-
-        Self {
-            win_rates: wr,
-            payoff_ratios: pr,
-            default_win_rate: 0.48,
-            default_payoff_ratio: 1.8,
-            fraction: 0.5,
-            cap: 0.05, // 单笔保证金上限 5% 权益
-            leverage_min: 1.0,
-            leverage_max: 125.0,
-        }
-    }
-}
-
-impl KellySizer {
-    /// 从 snapshot.source_stats 里加载历史胜率和盈亏比（Python 层累计后塞进来的）。
-    /// 样本数 < 20 的 source 保持默认值不动。
-    pub fn load_from_snapshot(&mut self, snapshot: &crate::types::StateSnapshot) {
-        for (key, (wr, pr, samples)) in &snapshot.source_stats {
-            if *samples >= 20 {
-                self.win_rates.insert(key.clone(), *wr);
-                self.payoff_ratios.insert(key.clone(), *pr);
-            }
-        }
-    }
-
-    /// 取一个 source 的胜率（没统计就用默认）。
-    pub fn win_rate_for(&self, source: &str) -> f64 {
-        self.win_rates
-            .get(source)
-            .copied()
-            .unwrap_or(self.default_win_rate)
-    }
-    pub fn payoff_for(&self, source: &str) -> f64 {
-        self.payoff_ratios
-            .get(source)
-            .copied()
-            .unwrap_or(self.default_payoff_ratio)
-    }
-
-    /// 给定一组 source，算联合凯利 f*。
-    ///
-    /// 如果只有一个 source → 用单独胜率和盈亏比
-    /// 如果多个 source → 贝叶斯联合胜率，盈亏比取算术平均（简化）
-    pub fn kelly_for_sources(&self, sources: &[String]) -> f64 {
-        if sources.is_empty() {
-            return 0.0;
-        }
-        let p_list: Vec<f64> = sources.iter().map(|s| self.win_rate_for(s)).collect();
-        let p_joint = if sources.len() == 1 {
-            p_list[0]
-        } else {
-            bayes_joint_win_rate(&p_list)
-        };
-        let b_avg: f64 = sources.iter().map(|s| self.payoff_for(s)).sum::<f64>() / sources.len() as f64;
-        kelly_f(p_joint, b_avg, self.fraction, self.cap)
-    }
-}
-
-impl PositionSizer for KellySizer {
-    fn size(
-        &self,
-        signal: &Signal,
-        snapshot: &StateSnapshot,
-        spec: &InstrumentSpec,
-    ) -> Option<SizedIntent> {
-        let sources = vec![signal.source.clone()];
-        let f = self.kelly_for_sources(&sources);
-        if f <= 0.0 {
+        // `stack_weight` 是信号层给的仓位增幅（重力 buff × 多信号联合凯利）；
+        // 只放大不缩小，且不超过当前可用权益。
+        let margin = (base * signal.stack_weight.max(1.0)).min(available);
+        if margin <= 0.0 {
             return None;
         }
-        let frac = f * signal.stack_weight;
-        let base = FixedFracSizer {
-            margin_frac: frac,
-            fixed_margin_usdt: 0.0,  // Kelly 用比例模式
-            leverage: 0.0,           // Kelly 让 _make 按止损反推
-            leverage_min: self.leverage_min,
-            leverage_max: self.leverage_max,
-        };
-        base.size(signal, snapshot, spec)
+        self._make(signal, snapshot, spec, margin)
     }
 }
 
@@ -239,15 +104,19 @@ impl FixedFracSizer {
             }
         };
 
-        // size = (margin × leverage) / entry_price，合约规格取整
+        // 名义价值 → 基础币数量 → OKX 张数（sz 单位 = 张，lot_sz 是张数步长）。
         let notional = margin * leverage;
         let raw_size = notional / entry_price;
-        let lot = spec.lot_sz.max(1e-8);
         let ct_val = spec.ct_val.max(1e-8);
-        // 按 OKX sz 参数（张数）取整：张数 = size × ct_val / lot
-        let raw_contracts = raw_size * ct_val / lot;
-        let contracts = if raw_contracts >= 1.0 { raw_contracts.floor() } else { 1.0 };
-        let size = (contracts * lot) / ct_val;
+        let lot = spec.lot_sz.max(1e-8);
+        let min_contracts = spec.min_sz.max(lot);
+        let raw_contracts = raw_size / ct_val;
+        let mut contracts = (raw_contracts / lot).floor() * lot;
+        if contracts < min_contracts {
+            contracts = min_contracts;
+        }
+        // OrderIntent.size 是基础币数量（执行层再换算成张数）。
+        let size = contracts * ct_val;
         if size <= 0.0 {
             return None;
         }
@@ -274,56 +143,92 @@ impl FixedFracSizer {
     }
 }
 
-/// 统一流水线：AggregatedSignals → Vec<OrderIntent>。
-pub fn build_intents(
-    aggregated: AggregatedSignals,
-    sizer: &dyn PositionSizer,
-    snapshot: &StateSnapshot,
-    instruments: &std::collections::HashMap<String, InstrumentSpec>,
-) -> Vec<OrderIntent> {
-    let mut out: Vec<OrderIntent> = Vec::new();
-    for sig in aggregated.entries {
-        let Some(spec) = instruments.get(&sig.symbol) else { continue; };
-        let Some(sized) = sizer.size(&sig, snapshot, spec) else { continue; };
-        out.push(sized.entry);
-        if let Some(sl) = sized.sl { out.push(sl); }
-        if let Some(tp) = sized.tp { out.push(tp); }
-        if let Some(h) = sized.hedge { out.push(h); }
-    }
-    out
-}
-
-// ===== 测试：贝叶斯联合胜率 =====
+// ===== 测试：stack_weight 增幅 =====
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{Side, StateSnapshot};
 
-    #[test]
-    fn bayes_single_unchanged() {
-        assert!((bayes_joint_win_rate(&[0.5]) - 0.5).abs() < 1e-9);
+    fn signal(stack_weight: f64) -> Signal {
+        Signal {
+            symbol: "BTC".into(),
+            side: Side::Long,
+            entry_price: Some(100.0),
+            stop_loss: None,
+            take_profit: None,
+            confidence: 0.7,
+            source: "btp1".into(),
+            reason: "test".into(),
+            ts_ms: 0,
+            stack_weight,
+        }
+    }
+
+    fn snapshot() -> StateSnapshot {
+        StateSnapshot {
+            timestamp_ms: 0,
+            balance_usdt: 1000.0,
+            available_usdt: Some(1000.0),
+            equity_peak_usdt: 1000.0,
+            budget_base_usdt: 1000.0,
+            tickers: vec![],
+            price_samples: Default::default(),
+            require_realtime_entry_fast: false,
+            positions: vec![],
+            strategy_positions: vec![],
+            open_orders: vec![],
+            candles: Default::default(),
+            instruments: Default::default(),
+            params: crate::types::StrategySet { symbols: vec![] },
+            recent_fills: vec![],
+            engine_start_ms: 0,
+            pos_mode: None,
+            band_state: Default::default(),
+            btp1_state: Default::default(),
+            source_stats: Default::default(),
+        }
+    }
+
+    fn spec() -> InstrumentSpec {
+        InstrumentSpec {
+            ct_val: 1.0,
+            lot_sz: 1.0,
+            min_sz: 1.0,
+            tick_sz: 0.01,
+            max_lever: 100.0,
+            mmr_tiers: vec![],
+        }
     }
 
     #[test]
-    fn bayes_two_independent() {
-        // p1=0.5, p2=0.5 → 0.25 / (0.25 + 0.25) = 0.5
-        let j = bayes_joint_win_rate(&[0.5, 0.5]);
-        assert!((j - 0.5).abs() < 1e-9);
-
-        // p1=0.6, p2=0.5 → 0.3 / (0.3 + 0.4×0.5) = 0.3 / 0.5 = 0.6
-        let j = bayes_joint_win_rate(&[0.6, 0.5]);
-        assert!((j - 0.6).abs() < 1e-9);
+    fn stack_weight_scales_fixed_margin() {
+        let sizer = FixedFracSizer {
+            margin_frac: 0.01,
+            fixed_margin_usdt: 100.0,
+            leverage: 10.0,
+            leverage_min: 1.0,
+            leverage_max: 10.0,
+        };
+        let plain = sizer.size(&signal(1.0), &snapshot(), &spec()).unwrap();
+        let boosted = sizer.size(&signal(1.5), &snapshot(), &spec()).unwrap();
+        // 100 USDT × 10x / 100 = 10 张；1.5 倍 → 15 张。
+        assert!((plain.entry.size - 10.0).abs() < 1e-9);
+        assert!((boosted.entry.size - 15.0).abs() < 1e-9);
     }
 
     #[test]
-    fn bayes_three_independent() {
-        // 0.5, 0.5, 0.5 → 0.125 / (0.125 + 0.125) = 0.5
-        let j = bayes_joint_win_rate(&[0.5, 0.5, 0.5]);
-        assert!((j - 0.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn kelly_no_upper_cap() {
-        let f = kelly_f(0.7, 3.0, 1.0, 1.0); // cap=1.0 即无上限
-        assert!(f > 0.0); // 凯利公式正常返回，没有被截断
+    fn margin_never_exceeds_available() {
+        let sizer = FixedFracSizer {
+            margin_frac: 0.01,
+            fixed_margin_usdt: 900.0,
+            leverage: 10.0,
+            leverage_min: 1.0,
+            leverage_max: 10.0,
+        };
+        let mut snap = snapshot();
+        snap.available_usdt = Some(500.0);
+        let sized = sizer.size(&signal(2.0), &snap, &spec()).unwrap();
+        // 保证金被夹到 500 → 500×10/100 = 50 张。
+        assert!((sized.entry.size - 50.0).abs() < 1e-9);
     }
 }

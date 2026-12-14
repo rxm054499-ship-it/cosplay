@@ -111,6 +111,8 @@ class Engine:
         self._fills_refresh_ms = 0
         # 引擎启动时间戳（ms），Rust 用它判断"引擎重启后初始冷却"。
         self._boot_ms = int(time.time() * 1000)
+        # 各信号源历史胜率 / 盈亏比 / 样本数（启动统计后透传给 Rust 做凯利增幅）。
+        self._signal_stats: dict[str, list[float]] = {}
 
     def _ws_status(self, level: str, message: str) -> None:
         getattr(self.log, level if level in ("info", "warn", "error") else "info")("ws", message)
@@ -216,6 +218,22 @@ class Engine:
             if not tiers:
                 self.log.error("boot", f"{symbol} 仓位档位为空，BTP1 将不入场")
             self._mmr_tiers[symbol] = tiers
+
+    def _load_signal_stats(self) -> None:
+        """启动统计各信号源历史胜率（Rust 回测回放），供信号层凯利增幅使用。
+
+        失败不影响交易：没有统计 = 不增幅（Rust 侧绝不填默认胜率）。
+        """
+        from bigbi.signal_stats import load_or_compute
+
+        try:
+            self._signal_stats = load_or_compute(self.config, self.symbols, self.log)
+        except Exception as e:  # noqa: BLE001 - 统计失败只降级为不增幅
+            self._signal_stats = {}
+            self.log.warn("signal", f"信号胜率统计失败，本次启动不增幅: {e}")
+            return
+        if not self._signal_stats:
+            self.log.warn("signal", "信号胜率样本不足（<20 笔或无成交），本次启动不增幅")
 
     def _apply_leverage(self, rest: OkxRest) -> None:
         """逐币种下发配置杠杆并回读校验；任何不一致都拒绝启动（fail closed）。"""
@@ -527,6 +545,7 @@ class Engine:
             "pos_mode": self._pos_mode or None,
             "band_state": self._band_state.snapshot(),
             "btp1_state": self._btp1_state.snapshot(),
+            "source_stats": self._signal_stats,
         }
         
 
@@ -914,6 +933,9 @@ class Engine:
             self.log.error("boot", f"启动失败: {e}")
             self.log.close()
             return 1
+
+        # 信号层初始胜率：回放历史行情统计，供多信号凯利增幅（失败 = 不增幅）。
+        self._load_signal_stats()
 
         # 启动即打印策略参数与逐币诊断（胜率 / 凯莉 / 下一仓保证金），便于人工审阅。
         self._log_strategy_config()

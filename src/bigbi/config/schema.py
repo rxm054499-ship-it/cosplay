@@ -200,204 +200,31 @@ class ResistanceBandConfig(BaseModel):
 
 
 class Btp1Config(BaseModel):
-    """BTP1 1m 箱体突破剥头皮参数；可选。字段与 Rust `Btp1Params` 一一对应。
+    """BTP1 v6.0：前箱 fib618/382 位置约束 + runbox 严格突破。
 
-    与 `resistance_band` 同一分组互斥（见 CoinGroup 校验）。
+    入场：runbox 贴箱沿限价；止损：前箱 fib500；止盈：2R。
+    离场全部交给 Exit Governor，本配置不含离场参数。
     """
 
+    model_config = {"extra": "ignore"}  # 兼容旧 JSON 字段
+
     enabled: bool = False
-    # 箱体 = 5 分钟整点开始连续 5 根 1m；监控最多 5 根。
-    box_bars: int = Field(default=5, ge=5, le=5)
-    monitor_bars: int = Field(default=5, ge=5, le=5)
-    rr: float = Field(default=1.5, gt=0)
-    # 单笔保证金 = 可用权益 × margin_frac。
-    margin_frac: float = Field(default=0.30, gt=0, le=1)
-    # 固定单笔保证金（USDT）；>0 时优先于 margin_frac（0 = 关闭）。
-    fixed_margin_usdt: float = Field(default=0.0, ge=0)
-    leverage_min: float = Field(default=50.0, ge=1)
-    leverage_max: float = Field(default=100.0, ge=1)
-    # 止损之外预留的缓冲（价格比例）：覆盖手续费/资金费/标记价偏差。
-    buffer_pct: float = Field(default=0.001, ge=0)
-    # 限价入场相对现价的让步（bps，正数=更优价格）。
-    entry_offset_bps: float = Field(default=1.0, ge=0)
-    # 入场限价单存活时间；超时撤单，等下一个 5 分钟块。
-    entry_ttl_ms: int = Field(default=60000, ge=1000)
-    max_gross_margin_frac: float = Field(default=1.0, ge=0, le=10)
-    min_box_pct: float = Field(default=0.0, ge=0, le=1)
-    # 浮盈达到 be_trigger_r 后把止损移到保本价（<=0 关闭）。
-    be_trigger_r: float = Field(default=1.2, ge=0, le=10)
-    # 保本止损相对入场价的缓冲（bps，覆盖双边手续费/滑点）。
-    be_buffer_bps: float = Field(default=12.0, ge=0, le=500)
-    # 近突破容差（bps）：收盘距箱体沿该范围内、且前序 K 线极值也接近时算突破（0 关闭）。
-    near_breakout_bps: float = Field(default=2.0, ge=0, le=100)
-    # 近突破 K 线的最小实体占比（实体/全幅，0.5 = 50%）。
-    near_min_body_frac: float = Field(default=0.5, ge=0, le=1)
-    # 箱体趋势最小涨跌幅（百分数）：本箱收盘相对上一箱收盘不足它不判趋势。
-    box_trend_min_pct: float = Field(default=0.05, ge=0, le=100)
-    # 两触入场：监控块已收盘部分触碰上一箱对应沿 ≥ touch_min_count 次后，
-    # 在监控块最后一根预挂沿价限价单，最后一根触碰即成交。
-    touch_entry_enabled: bool = True
-    touch_min_count: int = Field(default=2, ge=2, le=5)
-    # R 口径：entry_stop（现行）/ avg_open_extreme（口径 A）。
-    r_mode: Literal["entry_stop", "avg_open_extreme"] = "entry_stop"
-    # 成本闸门：1.5R 毛止盈距离至少覆盖的手续费+滑点（bps，0 关闭）。
-    min_tp_bps: float = Field(default=14.0, ge=0, le=1000)
-    # 弱突破的斐波那契回撤入场。
-    fib_enabled: bool = False
-    fib_ratio: float = Field(default=0.5, gt=0, lt=1)
-    # 指标极值离场：RSI 与 KDJ 共振 + 浮盈。
-    indicator_exit_enabled: bool = False
-    # 三条 RSI（Wilder，只用已收盘 1m）：6=短线动能/尖峰，12=确认，24=趋势背景。
-    rsi_periods: list[int] = Field(default_factory=lambda: [6, 12, 24])
-    # 至少 N 条 RSI 进入超买/超卖区，且 KDJ 同区，才算共振极值。
-    rsi_extreme_min_count: int = Field(default=2, ge=1, le=3)
-    rsi_overbought: float = Field(default=70.0, ge=50, le=100)
-    rsi_oversold: float = Field(default=30.0, ge=0, le=50)
-    kdj_n: int = Field(default=9, ge=3, le=200)
-    kdj_k_smooth: int = Field(default=3, ge=1, le=50)
-    kdj_d_smooth: int = Field(default=3, ge=1, le=50)
-    kdj_warmup_bars: int = Field(default=60, ge=5, le=2000)
-    kdj_over: float = Field(default=80.0, ge=50, le=100)
-    kdj_under: float = Field(default=20.0, ge=0, le=50)
-    indicator_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
-    indicator_exit_cancel_bars: int = Field(default=2, ge=1, le=60)
-    # RSI 尖峰形态 / 价格-RSI 背离离场。
-    rsi_pattern_enabled: bool = False
-    rsi_spike_lookback: int = Field(default=8, ge=3, le=60)
-    rsi_spike_min_delta: float = Field(default=6.0, ge=0, le=100)
-    rsi_pattern_n: int = Field(default=3, ge=2, le=10)
-    rsi_pattern_min_reversals: int = Field(default=2, ge=1, le=10)
-    div_lookback: int = Field(default=8, ge=3, le=60)
-    div_min_price_bps: float = Field(default=5.0, ge=0, le=200)
-    div_min_rsi_delta: float = Field(default=3.0, ge=0, le=100)
-    div_confirm_bars: int = Field(default=1, ge=1, le=10)
-    div_min_profit_bps: float = Field(default=18.0, ge=0, le=1000)
-    div_cancel_bars: int = Field(default=2, ge=1, le=60)
-    div_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
-    # 转折点提前离场：收盘回到上一箱体 + 放量 + 相对前两箱体创新极值。
-    reversal_exit_enabled: bool = True
-    reversal_fib_levels: list[float] = Field(
-        default_factory=lambda: [0.382, 0.5, 0.618]
-    )
-    reversal_fib_tol: float = Field(default=0.06, ge=0.0, le=0.5)
-    reversal_vol_mult: float = Field(default=1.2, gt=0.0, le=10.0)
-    reversal_lookback_boxes: int = Field(default=2, ge=1, le=10)
-    reversal_min_profit_bps: float = Field(default=-10_000.0, ge=-10_000.0, le=10_000.0)
-    reversal_exit_offset_bps: float = Field(default=1.0, ge=0.0, le=100.0)
-    reversal_confirm_bars: int = Field(default=1, ge=1, le=10)
-    # 盈利暴增后转为动态止盈（Runner）。
-    runner_enabled: bool = False
-    runner_trigger_r: float = Field(default=1.0, gt=0, lt=10)
-    runner_trigger_bars: int = Field(default=3, ge=1, le=30)
-    runner_trigger_roe_pct: float = Field(default=30.0, gt=0, le=1000)
-    runner_stall_tol_pct: float = Field(default=0.0, ge=0, le=100)
-    # 突破进行时预测入场（需要 1 秒成交样本）。
-    pred_entry_enabled: bool = False
-    pred_min_progress: float = Field(default=0.80, ge=0, le=1)
-    pred_min_break_bps: float = Field(default=2.0, ge=0, le=200)
-    pred_min_move_bps: float = Field(default=10.0, ge=0, le=1000)
-    pred_high_frac: float = Field(default=0.20, ge=0, le=1)
-    pred_max_sample_age_ms: int = Field(default=3000, ge=0)
-    pred_entry_ttl_ms: int = Field(default=5000, ge=1000)
-    # 整点重力节点 + 同向放大仓位。
-    gravity_enabled: bool = False
-    gravity_nodes_min: list[int] = Field(default_factory=lambda: [0, 30, 45])
-    gravity_boost_mult: float = Field(default=1.5, ge=1, le=5)
-    gravity_boost_min_ratio: float = Field(default=1.2, ge=1, le=5)
-
-    # 1 秒级限价挂撤：开仓窗口内每秒撤旧挂新，收盘撤余；已成交 + 未成交 = 目标仓位。
-    entry_quote_enabled: bool = False
-    entry_quote_interval_ms: int = Field(default=1000, ge=100, le=60_000)
-    entry_quote_until_bar_close: bool = True
-    entry_max_replaces_per_bar: int = Field(default=60, ge=1, le=600)
-    entry_quote_offset_bps: float = Field(default=1.0, ge=0, le=100)
-    entry_partial_fill_accept: bool = True
-    # 提前离场（指标/RSI/时间止损）同样每秒撤旧挂新，数量始终等于剩余持仓。
-    exit_quote_enabled: bool = False
-    exit_quote_interval_ms: int = Field(default=1000, ge=100, le=60_000)
-    exit_quote_offset_bps: float = Field(default=1.0, ge=0, le=100)
-
-    # 入场 K 线后的第 N 根 1m 开盘触发时间止损（不等收盘；Runner 用独立上限）。
-    time_stop_enabled: bool = False
-    time_stop_bars: int = Field(default=8, ge=1, le=1440)
-    time_stop_runner_bars: int = Field(default=26, ge=1, le=1440)
-    time_stop_exit_offset_bps: float = Field(default=1.0, ge=0, le=100)
-
-    # 量能 V 型 + 量价同时衰竭离场。
-    vol_shape_exit_enabled: bool = False
-    vol_peak_ratio: float = Field(default=1.2, gt=1.0, le=10.0)
-    vol_valley_ratio: float = Field(default=0.8, gt=0.0, lt=1.0)
-    vol_shape_max_bars: int = Field(default=6, ge=1, le=60)
-    vol_shape_confirm_bars: int = Field(default=2, ge=2, le=10)
-    # 严格突破必须越过箱体沿的最小 bps（0 = 关闭）。
-    min_breakout_bps: float = Field(default=0.0, ge=0.0, le=100.0)
-    # Runner 启动后的保本抬升阈值（R 倍数，默认 1.2，和普通场景统一；保留用于未来差异化）。
-    runner_be_trigger_r: float = Field(default=1.2, ge=0.0, le=10.0)
-    # Runner Trail 移动止损：Runner 启动后每次 MFE 创新高，止损抬到 entry + (MFE - trail_r) * R。
-    # >0 开启（默认 0.5），利润永远不会回吐超过 trail_r * R。
-    runner_trail_r: float = Field(default=0.5, ge=0.0, le=10.0)
-    # 严格突破第一根入场 → 止盈改用突破K线实体 n 倍（关闭时仍用固定 1.5R）。
-    strict_tp_enabled: bool = False
-    # 严格突破止盈：止盈 = 入场价 ± strict_tp_body_mult × |突破K线实体|。
-    strict_tp_body_mult: float = Field(default=2.0, gt=0.0, le=20.0)
-    # 严格突破止盈备用倍数（箱体振幅对比）：>0 时取 body_mult 与 box_mult 中更保守的（距离更近）。
-    strict_tp_box_mult: float = Field(default=0.0, ge=0.0, le=20.0)
-    # 严格突破K线实体最小振幅（占现价比例，0.003=0.3%）：振幅太小视为假突破（0=关闭）。
-    breakout_min_body_pct: float = Field(default=0.0, ge=0.0, le=0.1)
-
-    # 信号在线胜率 + 叠加 + 分数凯莉仓位（重启归零）。
-    signal_sizing_enabled: bool = False
-    signal_min_samples: int = Field(default=20, ge=1)
-    signal_prior_alpha: float = Field(default=1.0, ge=0.0)
-    signal_prior_beta: float = Field(default=1.0, ge=0.0)
-    signal_stat_window: int = Field(default=0, ge=0)
-    stack_corr_lambda: float = Field(default=0.8, ge=0.0, le=1.0)
-    kelly_fraction: float = Field(default=0.25, gt=0.0, le=1.0)
-    kelly_min_mult: float = Field(default=0.0, ge=0.0)
-    kelly_max_mult: float = Field(default=2.0, ge=0.0)
-    kelly_min_p_eff: float = Field(default=0.45, ge=0.0, le=1.0)
-    failed_box_threshold: int = Field(default=3, ge=1)
-    # 同向叠加：一个持仓最多容纳的入场笔数（含首笔）；1 = 持仓期间不再开新仓。
-    max_stack_entries: int = Field(default=1, ge=1, le=20)
+    # 止盈盈亏比（固定 2.0，不做 1.5R）。
+    rr: float = Field(default=2.0, gt=0)
+    # 固定单笔保证金（USDT）；>0 时优先于 margin_frac。
+    fixed_margin_usdt: float = Field(default=100.0, ge=0)
+    # 单笔保证金占可用权益比例（>0 时优先；与 fixed_margin_usdt 二选一）。
+    margin_frac: float = Field(default=0.0, ge=0, le=1)
+    # 固定杠杆；>1 时直接用。
+    leverage: float = Field(default=100.0, gt=1)
+    # 自适应杠杆上下限（固定杠杆 ≤ 1 时生效）。
+    leverage_min: float = Field(default=1.0, ge=1)
+    leverage_max: float = Field(default=125.0, ge=1)
 
     @model_validator(mode="after")
     def _check_btp1(self) -> "Btp1Config":
         if self.leverage_min > self.leverage_max:
             raise ValueError("leverage_min 不能大于 leverage_max")
-        if self.be_trigger_r > 0 and self.be_trigger_r >= self.rr:
-            raise ValueError(
-                "be_trigger_r 必须小于 rr，否则保本永远不会先于止盈；关闭请写 0"
-            )
-        if self.rsi_oversold >= self.rsi_overbought:
-            raise ValueError("rsi_oversold 必须小于 rsi_overbought")
-        if not self.rsi_periods or any(p < 2 for p in self.rsi_periods):
-            raise ValueError("rsi_periods 必须是非空且每项 >= 2 的周期列表")
-        if len(set(self.rsi_periods)) != len(self.rsi_periods):
-            raise ValueError("rsi_periods 不能重复")
-        if self.rsi_extreme_min_count > len(self.rsi_periods):
-            raise ValueError("rsi_extreme_min_count 不能超过 rsi_periods 数量")
-        if self.kdj_under >= self.kdj_over:
-            raise ValueError("kdj_under 必须小于 kdj_over")
-        if self.kdj_warmup_bars < self.kdj_n + 2:
-            raise ValueError("kdj_warmup_bars 必须 >= kdj_n + 2")
-        if self.rsi_pattern_min_reversals > self.rsi_pattern_n:
-            raise ValueError("rsi_pattern_min_reversals 不能超过 rsi_pattern_n")
-        if self.time_stop_runner_bars < self.time_stop_bars:
-            raise ValueError("time_stop_runner_bars 必须 >= time_stop_bars")
-        if self.kelly_min_mult > self.kelly_max_mult:
-            raise ValueError("kelly_min_mult 不能大于 kelly_max_mult")
-        if not self.reversal_fib_levels or any(
-            level <= 0.0 or level >= 1.0 for level in self.reversal_fib_levels
-        ):
-            raise ValueError("reversal_fib_levels 必须是非空且每项在 (0,1) 的列表")
-        if len(set(self.reversal_fib_levels)) != len(self.reversal_fib_levels):
-            raise ValueError("reversal_fib_levels 不能重复")
-        if self.runner_enabled and self.runner_trigger_r >= self.rr:
-            raise ValueError("runner_trigger_r 必须小于 rr，否则止盈会先成交")
-        if any(m < 0 or m > 59 for m in self.gravity_nodes_min):
-            raise ValueError("gravity_nodes_min 必须落在 0–59")
-        if len(set(self.gravity_nodes_min)) != len(self.gravity_nodes_min):
-            raise ValueError("gravity_nodes_min 不能重复")
         return self
 
 
@@ -433,6 +260,19 @@ class Btp2Config(BaseModel):
     warmup_boxes: int = Field(default=4, ge=2)
 
 
+class ExitConfig(BaseModel):
+    """止盈止损总阀门 —— v6.1 仅保留 R8 孤儿清理。
+
+    R2 保本锁 / R3 阶梯锁盈 / R4 时间止损 已于 v6.1 全部下线。
+    当前总阀门只做一件事：清理 strategy_positions 已消失但
+    交易所账本里还挂着的 `exit_*` 孤儿止损单。
+    """
+
+    model_config = {"extra": "ignore"}  # 兼容旧 JSON 字段
+
+    enabled: bool = True
+
+
 class CoinGroup(BaseModel):
     description: str = ""
     symbols: list[str] = Field(min_length=1)
@@ -440,6 +280,7 @@ class CoinGroup(BaseModel):
     resistance_band: ResistanceBandConfig | None = None
     btp1: Btp1Config | None = None
     btp2: Btp2Config | None = None
+    exit: ExitConfig = Field(default_factory=ExitConfig)
 
     @model_validator(mode="after")
     def _one_strategy_per_group(self) -> "CoinGroup":
@@ -527,6 +368,7 @@ class Config(BaseModel):
                     "btp2": (
                         group.btp2.model_dump() if group.btp2 is not None else None
                     ),
+                    "exit": group.exit.model_dump(),
                 }
             )
         return {"symbols": out}

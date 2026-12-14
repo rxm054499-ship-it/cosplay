@@ -1,80 +1,24 @@
-//! 策略持仓（slice）的账本方法与数量守恒。
+//! `strategy_of_exit_reason`：孤儿清理用的 reason → strategy 解析。
 //!
-//! `StrategyPosition` 的字段定义在 `types.rs`（跨语言共享），这里只放只读派生量。
+//! （其他账本方法如 `pending_reduce` / `own_stop_orders` 等
+//! 随保本锁 / R5 一起下线，已在 v6.0 删除。）
 
-use crate::types::{OpenOrder, StrategyPosition};
-
-/// 归一化 reason：去掉分隔符并转小写（`btp1_sl` → `btp1sl`）。
-fn normalized(reason: &str) -> String {
-    reason
-        .chars()
-        .filter(|ch| *ch != '_')
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-/// 已挂出的本策略减仓挂单数量（R5 的对账口径）。
-pub fn pending_reduce(slice: &StrategyPosition, open_orders: &[OpenOrder]) -> f64 {
-    let prefix = normalized(&slice.strategy);
-    open_orders
-        .iter()
-        .filter(|order| {
-            order.symbol == slice.symbol
-                && order.side == slice.side
-                && order.reduce_only
-                && normalized(&order.reason).starts_with(&prefix)
-        })
-        .map(|order| order.size)
-        .sum()
-}
-
-/// 本 tick 还能减的数量 = 归属数量 − 已挂减仓数量。
-pub fn reducible(slice: &StrategyPosition, pending: f64) -> f64 {
-    (slice.qty - pending).max(0.0)
+/// `exit_<tag>_<strategy>` → strategy 名（孤儿清理用）。
+///
+/// 示例：`"exit_be_btp1"` → `"btp1"`，`"exit_sweep_orphan_btp2"` → `"btp2"`。
+pub fn strategy_of_exit_reason(reason: &str) -> Option<&str> {
+    reason.strip_prefix("exit_")?.rsplit_once('_').map(|(_, s)| s)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Side;
 
     #[test]
-    fn pending_reduce_only_counts_own_prefix() {
-        let slice = StrategyPosition {
-            strategy: "btp1".into(),
-            symbol: "BTC-USDT-SWAP".into(),
-            side: Side::Long,
-            qty: 2.0,
-            entry: 100.0,
-            opened_ms: 0,
-            stop: None,
-            target: None,
-            realized_qty: 0.0,
-            stage: 0,
-            peak_r: 0.0,
-            guard_hold_ms: 0,
-        };
-        let orders = vec![
-            OpenOrder {
-                symbol: "BTC-USDT-SWAP".into(),
-                side: Side::Long,
-                price: 99.0,
-                size: 0.5,
-                reduce_only: true,
-                reason: "btp1_sl".into(),
-                ts_ms: 0,
-            },
-            OpenOrder {
-                symbol: "BTC-USDT-SWAP".into(),
-                side: Side::Long,
-                price: 101.0,
-                size: 1.0,
-                reduce_only: true,
-                reason: "btp2_sl".into(),
-                ts_ms: 0,
-            },
-        ];
-        assert_eq!(pending_reduce(&slice, &orders), 0.5);
-        assert_eq!(reducible(&slice, 0.5), 1.5);
+    fn parses_strategy_from_exit_reason() {
+        assert_eq!(strategy_of_exit_reason("exit_be_btp1"), Some("btp1"));
+        assert_eq!(strategy_of_exit_reason("exit_sweep_orphan_btp2"), Some("btp2"));
+        assert_eq!(strategy_of_exit_reason("btp1_sl"), None); // 不是 exit_ 前缀
+        assert_eq!(strategy_of_exit_reason("exit_"), None);   // 格式不全
     }
 }

@@ -184,14 +184,24 @@ def run(
     log: Logger,
     *,
     with_context: bool = False,
+    source_stats: dict | None = None,
 ):
-    """跑回测。`with_context=True` 时额外返回输入数据（K 线等），供可视化报告使用。"""
+    """跑回测。`with_context=True` 时额外返回输入数据（K 线等），供可视化报告使用。
+
+    `source_stats` 为空/None 时读启动统计缓存，保证回测与实盘的信号增幅口径一致；
+    统计脚本自己回放时须显式传入 `{}`，避免用上一轮统计影响本轮。
+    """
     try:
         from bigbi import bigbi_rust
     except ImportError as e:
         raise BacktestError(f"Rust 扩展未构建，请先执行 maturin develop: {e}") from e
 
     payload = build_input(cfg, symbols, start_ms, end_ms, log)
+    if source_stats is None:
+        from bigbi.signal_stats import load_cached
+
+        source_stats = load_cached(log)
+    payload["source_stats"] = source_stats
     log.info(
         "backtest",
         f"调用 Rust 引擎: {ts_to_str(start_ms)} -> {ts_to_str(end_ms)} symbols={symbols}",

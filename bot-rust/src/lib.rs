@@ -1,7 +1,6 @@
 //! bigbi_rust：交易决策核心。唯一入口 orchestrator::calc_orders。
 //! 铁律：本 crate 不做任何网络 I/O；输入必须是完整状态快照。
-//!
-//! ACZ 已移除；当前无启用策略，新策略接入前不会产生任何委托。
+
 
 pub mod backtest;
 pub mod entry;
@@ -16,6 +15,7 @@ pub mod orchestrator;
 pub mod range_watch;
 pub mod regime;
 pub mod risk;
+pub mod signal;
 pub mod strategy;
 pub mod structure;
 pub mod types;
